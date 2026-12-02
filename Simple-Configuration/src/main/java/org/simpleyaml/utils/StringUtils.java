@@ -166,4 +166,24 @@ public final class StringUtils {
     public static String escape(final String s) {
         return s != null ? s.replace(SEPARATOR, ESCAPE_SEPARATOR) : null;
     }
+
+    /**
+     * Parses a list index previously captured by {@link #LIST_INDEX}.
+     * <p>
+     * The index is guaranteed to match {@code -?\d+}, so the only way parsing can fail is
+     * an overflow of the {@code int} range. Such an index cannot address any element of a
+     * list or collection (whose maximum size is {@link Integer#MAX_VALUE}), so instead of
+     * throwing a {@link NumberFormatException} it is reported as out of bounds by returning
+     * {@code null}.
+     *
+     * @param index the captured index
+     * @return the parsed index, or {@code null} if it does not fit in an {@code int}
+     */
+    public static Integer parseListIndex(final String index) {
+        try {
+            return Integer.parseInt(index);
+        } catch (final NumberFormatException overflow) {
+            return null;
+        }
+    }
 }

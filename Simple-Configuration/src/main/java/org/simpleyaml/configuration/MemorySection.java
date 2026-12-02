@@ -342,7 +342,8 @@ public class MemorySection implements ConfigurationSection {
         }
 
         // Indexed
-        Object object = findIndexed(section, listIndex.group(1), Integer.parseInt(listIndex.group(2)));
+        final Integer index = StringUtils.parseListIndex(listIndex.group(2));
+        final Object object = index == null ? null : findIndexed(section, listIndex.group(1), index);
 
         return object != null ? object : def;
     }
@@ -386,8 +387,10 @@ public class MemorySection implements ConfigurationSection {
                 it = ((ConfigurationSection) section).getValues(false);
             }
 
-            if (it != null) {
-                int index = Integer.parseInt(listIndex.group(2));
+            final Integer parsedIndex = StringUtils.parseListIndex(listIndex.group(2));
+
+            if (it != null && parsedIndex != null) {
+                int index = parsedIndex;
 
                 if (it instanceof Map) {
                     int len = ((Map<K, V>) it).size();
@@ -458,7 +461,8 @@ public class MemorySection implements ConfigurationSection {
         }
 
         // Indexed
-        final Object section = findIndexed(parent, listIndex.group(1), Integer.parseInt(listIndex.group(2)));
+        final Integer index = StringUtils.parseListIndex(listIndex.group(2));
+        final Object section = index == null ? null : findIndexed(parent, listIndex.group(1), index);
 
         return isSection(section) ? section : null;
     }
