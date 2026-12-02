@@ -1490,6 +1490,47 @@ class YamlFileTest {
     }
 
     @Test
+    void getSetIndexOutOfIntRange() {
+        final YamlFile yamlFile = new YamlFile();
+        yamlFile.set("list", new ArrayList<>(Arrays.asList(1, 2, 3)));
+
+        // An index that overflows the int range cannot address any element,
+        // so it must be treated as out of bounds instead of throwing NumberFormatException.
+        MatcherAssert.assertThat(
+                "An out-of-int-range index should be out of bounds, not throw!",
+                yamlFile.get("list[99999999999999]"),
+                new IsNull<>()
+        );
+
+        MatcherAssert.assertThat(
+                "An out-of-int-range index should return the default value!",
+                yamlFile.get("list[99999999999999]", "default"),
+                new IsEqual<>("default")
+        );
+
+        MatcherAssert.assertThat(
+                "A negative out-of-int-range index should be out of bounds, not throw!",
+                yamlFile.get("list[-99999999999999]"),
+                new IsNull<>()
+        );
+
+        MatcherAssert.assertThat(
+                "An out-of-int-range index on a section path should be out of bounds, not throw!",
+                yamlFile.get("list[99999999999999].child"),
+                new IsNull<>()
+        );
+
+        // Setting at an out-of-int-range index must be a no-op, not throw.
+        yamlFile.set("list[99999999999999]", 4);
+
+        MatcherAssert.assertThat(
+                "Setting at an out-of-int-range index must leave the list unchanged!",
+                yamlFile.get("list"),
+                new IsEqual<>(Arrays.asList(1, 2, 3))
+        );
+    }
+
+    @Test
     void indentListFormat() throws Exception {
         final List<String> list = Arrays.asList("entry 1", "entry 2");
 
