@@ -153,6 +153,34 @@ class YamlCommentDumperTest {
     }
 
     @Test
+    void dumpFirstListMapElementSectionComments() throws IOException {
+        final Map<String, Object> element = new LinkedHashMap<>();
+        element.put("section", Collections.singletonMap("nested", "value"));
+        element.put("key", "value");
+
+        final YamlFile yamlFile = new YamlFile();
+        yamlFile.set("list", Collections.singletonList(element));
+
+        yamlFile.setComment("list[0]", "element");
+        yamlFile.setComment("list[0].section", "section");
+        yamlFile.setComment("list[0].section.nested", "nested");
+        yamlFile.setComment("list[0].key", "key");
+
+        MatcherAssert.assertThat(
+            "List map element comments are wrong!",
+            yamlFile.saveToString(),
+            new IsEqual<>("list:\n" +
+                "  # element\n" +
+                "    # section\n" +
+                "  - section:\n" +
+                "      # nested\n" +
+                "      nested: value\n" +
+                "    # key\n" +
+                "    key: value\n")
+        );
+    }
+
+    @Test
     void getNode() throws IOException {
         final YamlConfiguration configuration = YamlConfiguration.loadConfigurationFromString("test: 'test'");
         final YamlCommentMapper mapper = new YamlCommentMapper(configuration.options());

@@ -26,6 +26,7 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
 
     protected KeyTree.Node currentNode;
     protected KeyTree.Node currentList;
+    protected KeyTree.Node firstListMapKey;
     protected boolean isListElement = false;
 
     protected ReaderStage stage = ReaderStage.START;
@@ -457,11 +458,14 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
         // Save the line values before reading the key, because reading a multiline key advances to its continuation lines
         final int indent = this.indent;
         final boolean isListElement = this.isListElement;
+        final String line = this.currentLine;
 
         this.key = this.readKey();
+        this.firstListMapKey = null;
 
         if (isListElement) {
             this.trackListElement(indent);
+            this.trackFirstListMapKey(indent, line);
         } else {
             this.track(indent, this.key);
         }
@@ -487,6 +491,47 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
         }
         this.currentList.isList(this.currentList.listSize + 1);
         this.currentNode.setElementIndex(this.currentList.listSize - 1);
+    }
+
+    /**
+     * The first key of a list map element shares its line with the element (<code>- key: value</code>).
+     * <p>It is added as the first child of the element, so the keys nested below it have the right parent.</p>
+     *
+     * @param indent the indentation of the <code>-</code>
+     * @param line the line of the list element
+     */
+    protected void trackFirstListMapKey(final int indent, final String line) {
+        if (this.currentNode != null && this.key != null && this.isMapKey()) {
+            this.firstListMapKey = this.currentNode.add(keyIndentation(line, indent), this.key);
+        }
+    }
+
+    /**
+     * Whether the last key read is a map key (followed by <code>:</code>) rather than a scalar value.
+     *
+     * @return true if the last key read is a map key
+     */
+    protected boolean isMapKey() {
+        return this.stage == ReaderStage.AFTER_KEY || this.currentChar == ':';
+    }
+
+    /**
+     * Get the indentation of the first key of a list map element.
+     *
+     * @param line the line of the list element (<code>- key: value</code>)
+     * @param indent the indentation of the <code>-</code>
+     * @return the indentation of the key
+     */
+    protected static int keyIndentation(final String line, final int indent) {
+        return indent + 1 + leadingSpaces(line.substring(Math.min(indent + 1, line.length())));
+    }
+
+    protected static int leadingSpaces(final String line) {
+        int i = 0;
+        while (i < line.length() && isSpace(line.charAt(i))) {
+            i++;
+        }
+        return i;
     }
 
     protected KeyTree.Node trackExplicit() throws IOException {

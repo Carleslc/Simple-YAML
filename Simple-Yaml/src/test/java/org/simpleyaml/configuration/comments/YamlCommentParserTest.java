@@ -15,6 +15,65 @@ import java.io.StringReader;
 final class YamlCommentParserTest {
 
     @Test
+    void parseFirstListMapElementComment() throws IOException {
+        // https://github.com/Carleslc/Simple-YAML/issues/84
+        final String content = "test:\n" +
+                "  # the list\n" +
+                "  list:\n" +
+                "    # the first element\n" +
+                "      # comment 0\n" +
+                "    - key0: val0\n" +
+                "      # comment 1\n" +
+                "      key1: val1\n" +
+                "    # the second element\n" +
+                "    - key0: val2\n";
+
+        final YamlFile yamlFile = new YamlFile();
+        yamlFile.options().useComments(true);
+        yamlFile.loadFromString(content);
+
+        MatcherAssert.assertThat(yamlFile.getComment("test.list"), new IsEqual<>("the list"));
+        MatcherAssert.assertThat(yamlFile.getComment("test.list[0]"), new IsEqual<>("the first element"));
+        MatcherAssert.assertThat(yamlFile.getComment("test.list[0].key0"), new IsEqual<>("comment 0"));
+        MatcherAssert.assertThat(yamlFile.getComment("test.list[0].key1"), new IsEqual<>("comment 1"));
+        MatcherAssert.assertThat(yamlFile.getComment("test.list[1]"), new IsEqual<>("the second element"));
+        MatcherAssert.assertThat(yamlFile.getComment("test.list[1].key0"), new IsNull<>());
+
+        MatcherAssert.assertThat(
+                "Comments are not kept saving again!",
+                yamlFile.saveToString(),
+                new IsEqual<>(content)
+        );
+    }
+
+    @Test
+    void parseFirstListMapElementSectionComments() throws IOException {
+        final String content = "list:\n" +
+                "  # element\n" +
+                "    # section\n" +
+                "  - section:\n" +
+                "      # nested\n" +
+                "      nested: value\n" +
+                "    # key\n" +
+                "    key: value\n";
+
+        final YamlFile yamlFile = new YamlFile();
+        yamlFile.options().useComments(true);
+        yamlFile.loadFromString(content);
+
+        MatcherAssert.assertThat(yamlFile.getComment("list[0]"), new IsEqual<>("element"));
+        MatcherAssert.assertThat(yamlFile.getComment("list[0].section"), new IsEqual<>("section"));
+        MatcherAssert.assertThat(yamlFile.getComment("list[0].section.nested"), new IsEqual<>("nested"));
+        MatcherAssert.assertThat(yamlFile.getComment("list[0].key"), new IsEqual<>("key"));
+
+        MatcherAssert.assertThat(
+                "Comments are not kept saving again!",
+                yamlFile.saveToString(),
+                new IsEqual<>(content)
+        );
+    }
+
+    @Test
     void parse() throws IOException {
         final StringReader reader = new StringReader(YamlCommentReaderTest.COMMENT);
         final YamlConfiguration configuration = new YamlConfiguration();

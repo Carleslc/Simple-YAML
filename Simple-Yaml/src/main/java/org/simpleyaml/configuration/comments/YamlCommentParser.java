@@ -7,6 +7,7 @@ import org.simpleyaml.utils.Validate;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.Reader;
+import java.util.Arrays;
 import java.util.regex.Pattern;
 
 public class YamlCommentParser extends YamlCommentReader {
@@ -81,6 +82,7 @@ public class YamlCommentParser extends YamlCommentReader {
     protected KeyTree.Node track() throws IOException {
         this.trackSideCommentBelow();
         this.currentNode = super.track();
+        this.trackFirstListMapKeyComment();
         this.trackBlockComment(this.currentNode);
         this.trackSideComment(this.currentNode);
         return this.currentNode;
@@ -106,6 +108,62 @@ public class YamlCommentParser extends YamlCommentReader {
             this.blockCommentStarted = false;
         }
         return blockComment;
+    }
+
+    /**
+     * The first key of a list map element shares its line with the element (<code>- key: value</code>).
+     * <p>The block comment lines above the element that are indented deeper than the <code>-</code>
+     * are the comment of the first key, and the lines above them are the comment of the element.</p>
+     */
+    protected void trackFirstListMapKeyComment() {
+        if (this.firstListMapKey != null && this.currentNode != null && this.blockComment != null) {
+            final String[] comments = splitFirstListMapKeyComment(this.blockComment.toString(), this.currentNode.getIndentation());
+            if (comments != null) {
+                if (comments[0] == null) {
+                    this.blockComment = null;
+                    this.blockCommentStarted = false;
+                } else {
+                    this.blockComment = new StringBuilder(comments[0]);
+                }
+                this.setRawComment(this.firstListMapKey, comments[1], CommentType.BLOCK);
+            }
+        }
+    }
+
+    /**
+     * Split the block comment above a list map element into the element comment and its first key comment.
+     *
+     * @param blockComment the block comment above the list element
+     * @param indent the indentation of the <code>-</code>
+     * @return the element comment (null if empty) and the first key comment,
+     * or null if the block comment does not end with comment lines indented deeper than the <code>-</code>
+     */
+    protected static String[] splitFirstListMapKeyComment(final String blockComment, final int indent) {
+        final String[] lines = blockComment.split("\n", -1);
+        int start = lines.length;
+        boolean hasKeyComment = false;
+        for (int i = lines.length - 1; i >= 0; i--) {
+            final String line = lines[i];
+            final int lineIndent = leadingSpaces(line);
+            if (lineIndent == line.length()) {
+                start = i; // blank lines between the first key comment lines
+            } else if (line.charAt(lineIndent) == '#' && lineIndent > indent) {
+                start = i;
+                hasKeyComment = true;
+            } else {
+                break;
+            }
+        }
+        if (!hasKeyComment) {
+            return null;
+        }
+        // Leading blank lines belong to the element comment
+        while (leadingSpaces(lines[start]) == lines[start].length()) {
+            start++;
+        }
+        final String elementComment = start == 0 ? null : String.join("\n", Arrays.copyOfRange(lines, 0, start));
+        final String keyComment = String.join("\n", Arrays.copyOfRange(lines, start, lines.length));
+        return new String[] { elementComment, keyComment };
     }
 
     protected void trackBlockCommentExplicit(final KeyTree.Node node) {
