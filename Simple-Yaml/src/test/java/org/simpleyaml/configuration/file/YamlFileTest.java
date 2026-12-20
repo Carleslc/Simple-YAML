@@ -1615,10 +1615,60 @@ class YamlFileTest {
     }
 
     @Test
-    void setSectionIndexDefaults() throws IOException {
+    void setIndexDefaults() {
         final YamlFile yamlFile = new YamlFile();
         yamlFile.addDefault("def.sec.x", 1);
         yamlFile.addDefault("def.sec.y", 2);
+        yamlFile.addDefault("def.list", new ArrayList<>(Arrays.asList(1, 2)));
+        yamlFile.addDefault("def.other", new ArrayList<>(Arrays.asList(1, 2)));
+        yamlFile.addDefault("def.set", new LinkedHashSet<>(Arrays.asList(1, 2)));
+
+        yamlFile.set("def.list[0]", 10);
+        yamlFile.set("def.list[-1]", 3);
+
+        MatcherAssert.assertThat(
+                "Setting by index a list from the defaults must set the value!",
+                yamlFile.get("def.list"),
+                new IsEqual<>(Arrays.asList(10, 2, 3))
+        );
+
+        MatcherAssert.assertThat(
+                "Setting by index a list from the defaults must not modify the defaults!",
+                yamlFile.getDefaults().get("def.list"),
+                new IsEqual<>(Arrays.asList(1, 2))
+        );
+
+        // Out of bounds index must not copy the list from the defaults
+        yamlFile.set("def.other[5]", 5);
+
+        MatcherAssert.assertThat(
+                "Out of bounds index must not copy the list from the defaults!",
+                yamlFile.get("def.other", null),
+                new IsNull<>()
+        );
+
+        yamlFile.set("def.set[-1]", 3);
+
+        MatcherAssert.assertThat(
+                "Adding by index to a collection from the defaults must add the value!",
+                yamlFile.get("def.set"),
+                new IsEqual<>(new LinkedHashSet<>(Arrays.asList(1, 2, 3)))
+        );
+
+        MatcherAssert.assertThat(
+                "Adding by index to a collection from the defaults must not modify the defaults!",
+                yamlFile.getDefaults().get("def.set"),
+                new IsEqual<>(new LinkedHashSet<>(Arrays.asList(1, 2)))
+        );
+
+        // Out of bounds index must not create the section from the defaults
+        yamlFile.set("def.sec[5]", 50);
+
+        MatcherAssert.assertThat(
+                "Out of bounds index must not create the section from the defaults!",
+                yamlFile.get("def.sec", null),
+                new IsNull<>()
+        );
 
         yamlFile.set("def.sec[1]", 20);
 
