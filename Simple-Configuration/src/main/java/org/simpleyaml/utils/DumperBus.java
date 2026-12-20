@@ -1,6 +1,7 @@
 package org.simpleyaml.utils;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.io.Writer;
 import java.util.Optional;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -23,6 +24,16 @@ public class DumperBus extends Writer {
 
     private StringBuffer lineBuffer;
 
+    /**
+     * Whether the end of the queue has been consumed (only accessed by the consumer thread).
+     */
+    private boolean endOfFile;
+
+    /**
+     * Error thrown by the source while dumping, if any.
+     */
+    private volatile Throwable error;
+
     public DumperBus(final Dumper source, int capacity) {
         Validate.notNull(source, "Source not provided");
         this.source = source;
@@ -42,6 +53,8 @@ public class DumperBus extends Writer {
         this.runThread(() -> {
             try {
                 this.source.dump(this);
+            } catch (Throwable e) {
+                this.error = e; // rethrown to the consumer at the end of the queue
             } finally {
                 this.close();
             }
@@ -112,20 +125,34 @@ public class DumperBus extends Writer {
 
     /**
      * Consume the queue, blocking and awaiting a new line if the queue is empty.
-     * @return the next line in the queue, may be null for the end of the file
-     * @throws IOException if I/O error occurs
+     * <p>The end of the file is only reached when the source has dumped all its lines,
+     * so no line is lost even if the queue is empty while the source is still dumping.</p>
+     * @return the next line in the queue, null for the end of the file
+     * @throws IOException if I/O error occurs, or if the source failed while dumping
      */
     public String await() throws IOException {
-        try {
-            if (this.lineQueue.isEmpty() && this.isClosed()) {
-                return null;
-            }
-            return this.lineQueue.take().orElse(null);
-        } catch (InterruptedException e) {
+        if (this.endOfFile) {
             return null;
+        }
+        final String line;
+        try {
+            line = this.lineQueue.take().orElse(null);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new InterruptedIOException("Interrupted while awaiting the next line");
         } catch (Exception e) {
             throw new IOException(e);
         }
+        if (line == null) {
+            this.endOfFile = true;
+
+            final Throwable sourceError = this.error;
+
+            if (sourceError != null) {
+                throw new IOException("The source failed while dumping", sourceError);
+            }
+        }
+        return line;
     }
 
     /**

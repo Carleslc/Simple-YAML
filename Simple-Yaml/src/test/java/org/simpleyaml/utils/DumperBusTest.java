@@ -1,0 +1,110 @@
+package org.simpleyaml.utils;
+
+import org.hamcrest.MatcherAssert;
+import org.hamcrest.core.IsEqual;
+import org.hamcrest.core.IsNull;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+class DumperBusTest {
+
+    private static List<String> awaitAll(final DumperBus bus) throws IOException {
+        final List<String> lines = new ArrayList<>();
+        String line;
+        while ((line = bus.await()) != null) {
+            lines.add(line);
+        }
+        return lines;
+    }
+
+    @Test
+    void awaitAllLines() throws IOException {
+        final DumperBus bus = new DumperBus(writer -> {
+            writer.write("first\n");
+            writer.write("second");
+            writer.write("\n");
+            writer.write("last");
+        });
+
+        bus.dump();
+
+        MatcherAssert.assertThat(
+                "Wrong lines!",
+                awaitAll(bus),
+                new IsEqual<>(Arrays.asList("first", "second", "last"))
+        );
+
+        MatcherAssert.assertThat(
+                "The end of the file must be returned again!",
+                bus.await(),
+                new IsNull<>()
+        );
+    }
+
+    @Test
+    void awaitDoesNotEndBeforeTheSourceFinishes() throws IOException {
+        final Thread consumer = Thread.currentThread();
+
+        // The source starts dumping while the consumer is awaiting the first line with an empty queue
+        final DumperBus bus = new DumperBus(writer -> {
+            sleep(50);
+            writer.write("first\n");
+            writer.write("last\n");
+        }) {
+            @Override
+            protected boolean isClosed() {
+                if (Thread.currentThread() == consumer) {
+                    // The consumer is paused until the source has dumped all the lines and closed the bus
+                    sleep(300);
+                }
+                return super.isClosed();
+            }
+        };
+
+        bus.dump();
+
+        MatcherAssert.assertThat(
+                "Lines are lost if the end of the file is reached before the source finishes!",
+                awaitAll(bus),
+                new IsEqual<>(Arrays.asList("first", "last"))
+        );
+    }
+
+    @Test
+    void awaitSourceError() throws IOException {
+        final DumperBus bus = new DumperBus(writer -> {
+            writer.write("first\n");
+            throw new IOException("Source error");
+        });
+
+        bus.dump();
+
+        MatcherAssert.assertThat(
+                "Wrong first line!",
+                bus.await(),
+                new IsEqual<>("first")
+        );
+
+        final IOException error = Assertions.assertThrows(IOException.class, bus::await,
+                "A source error must not be an incomplete dump without errors!");
+
+        MatcherAssert.assertThat(
+                "Wrong source error!",
+                error.getCause().getMessage(),
+                new IsEqual<>("Source error")
+        );
+    }
+
+    private static void sleep(final long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+}
