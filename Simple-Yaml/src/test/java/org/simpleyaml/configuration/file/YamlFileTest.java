@@ -1490,6 +1490,208 @@ class YamlFileTest {
     }
 
     @Test
+    void getSetIndexOutOfIntRange() throws IOException {
+        final YamlFile yamlFile = new YamlFile();
+        yamlFile.set("list", new ArrayList<>(Arrays.asList(1, 2, 3)));
+
+        // An index that overflows the int range cannot address any element,
+        // so it must be treated as out of bounds instead of throwing NumberFormatException.
+        MatcherAssert.assertThat(
+                "An out-of-int-range index should be out of bounds, not throw!",
+                yamlFile.get("list[99999999999999]"),
+                new IsNull<>()
+        );
+
+        MatcherAssert.assertThat(
+                "An out-of-int-range index should return the default value!",
+                yamlFile.get("list[99999999999999]", "default"),
+                new IsEqual<>("default")
+        );
+
+        MatcherAssert.assertThat(
+                "A negative out-of-int-range index should be out of bounds, not throw!",
+                yamlFile.get("list[-99999999999999]"),
+                new IsNull<>()
+        );
+
+        MatcherAssert.assertThat(
+                "An out-of-int-range index on a section path should be out of bounds, not throw!",
+                yamlFile.get("list[99999999999999].child"),
+                new IsNull<>()
+        );
+
+        // Setting at an out-of-int-range index must be a no-op, not throw.
+        yamlFile.set("list[99999999999999]", 4);
+
+        MatcherAssert.assertThat(
+                "Setting at an out-of-int-range index must leave the list unchanged!",
+                yamlFile.get("list"),
+                new IsEqual<>(Arrays.asList(1, 2, 3))
+        );
+
+        // Comments at an out-of-int-range index must be ignored, not throw.
+        yamlFile.setComment("list[99999999999999]", "Out of bounds comment");
+        yamlFile.setComment("list[-99999999999999]", "Out of bounds comment", CommentType.SIDE);
+
+        MatcherAssert.assertThat(
+                "A comment at an out-of-int-range index should be null, not throw!",
+                yamlFile.getComment("list[99999999999999]"),
+                new IsNull<>()
+        );
+
+        MatcherAssert.assertThat(
+                "A side comment at a negative out-of-int-range index should be null, not throw!",
+                yamlFile.getComment("list[-99999999999999]", CommentType.SIDE),
+                new IsNull<>()
+        );
+
+        MatcherAssert.assertThat(
+                "Comments at an out-of-int-range index must not be dumped!",
+                yamlFile.saveToString(),
+                new IsEqual<>("list:\n  - 1\n  - 2\n  - 3\n")
+        );
+    }
+
+    @Test
+    void getSetSectionIndex() throws IOException {
+        final YamlFile yamlFile = new YamlFile();
+        yamlFile.set("a.sec.x", 1);
+        yamlFile.set("a.sec.y", 2);
+        yamlFile.set("a.other", 3);
+
+        MatcherAssert.assertThat(
+                "Wrong value for the first key of a section!",
+                yamlFile.get("a.sec[0]"),
+                new IsEqual<>(1)
+        );
+
+        MatcherAssert.assertThat(
+                "Wrong value for the last key of a section!",
+                yamlFile.get("a.sec[-1]"),
+                new IsEqual<>(2)
+        );
+
+        // Setting by index must set the key at that position of the indexed section, not of its parent section
+        yamlFile.set("a.sec[0]", 10);
+        yamlFile.set("a.sec[-1]", 20);
+
+        MatcherAssert.assertThat(
+                "Setting by index must change the keys of the indexed section!",
+                yamlFile.saveToString(),
+                new IsEqual<>("a:\n  sec:\n    x: 10\n    y: 20\n  other: 3\n")
+        );
+
+        // Out of bounds index must be a no-op
+        yamlFile.set("a.sec[2]", 30);
+
+        // Setting null by index removes the key
+        yamlFile.set("a.sec[0]", null);
+
+        MatcherAssert.assertThat(
+                "Setting null by index must remove the key of the indexed section!",
+                yamlFile.saveToString(),
+                new IsEqual<>("a:\n  sec:\n    y: 20\n  other: 3\n")
+        );
+
+        // Index without iterable node refers to the section itself
+        yamlFile.set("a.[-1]", 30);
+
+        MatcherAssert.assertThat(
+                "Index without iterable node must index the section itself!",
+                yamlFile.saveToString(),
+                new IsEqual<>("a:\n  sec:\n    y: 20\n  other: 30\n")
+        );
+
+        final YamlFile root = new YamlFile();
+        root.set("a", 1);
+        root.set("b", 2);
+        root.set("[1]", 20);
+
+        MatcherAssert.assertThat(
+                "Index without iterable node must index the root section!",
+                root.saveToString(),
+                new IsEqual<>("a: 1\nb: 20\n")
+        );
+    }
+
+    @Test
+    void setIndexDefaults() {
+        final YamlFile yamlFile = new YamlFile();
+        yamlFile.addDefault("def.sec.x", 1);
+        yamlFile.addDefault("def.sec.y", 2);
+        yamlFile.addDefault("def.list", new ArrayList<>(Arrays.asList(1, 2)));
+        yamlFile.addDefault("def.other", new ArrayList<>(Arrays.asList(1, 2)));
+        yamlFile.addDefault("def.set", new LinkedHashSet<>(Arrays.asList(1, 2)));
+
+        yamlFile.set("def.list[0]", 10);
+        yamlFile.set("def.list[-1]", 3);
+
+        MatcherAssert.assertThat(
+                "Setting by index a list from the defaults must set the value!",
+                yamlFile.get("def.list"),
+                new IsEqual<>(Arrays.asList(10, 2, 3))
+        );
+
+        MatcherAssert.assertThat(
+                "Setting by index a list from the defaults must not modify the defaults!",
+                yamlFile.getDefaults().get("def.list"),
+                new IsEqual<>(Arrays.asList(1, 2))
+        );
+
+        // Out of bounds index must not copy the list from the defaults
+        yamlFile.set("def.other[5]", 5);
+
+        MatcherAssert.assertThat(
+                "Out of bounds index must not copy the list from the defaults!",
+                yamlFile.get("def.other", null),
+                new IsNull<>()
+        );
+
+        yamlFile.set("def.set[-1]", 3);
+
+        MatcherAssert.assertThat(
+                "Adding by index to a collection from the defaults must add the value!",
+                yamlFile.get("def.set"),
+                new IsEqual<>(new LinkedHashSet<>(Arrays.asList(1, 2, 3)))
+        );
+
+        MatcherAssert.assertThat(
+                "Adding by index to a collection from the defaults must not modify the defaults!",
+                yamlFile.getDefaults().get("def.set"),
+                new IsEqual<>(new LinkedHashSet<>(Arrays.asList(1, 2)))
+        );
+
+        // Out of bounds index must not create the section from the defaults
+        yamlFile.set("def.sec[5]", 50);
+
+        MatcherAssert.assertThat(
+                "Out of bounds index must not create the section from the defaults!",
+                yamlFile.get("def.sec", null),
+                new IsNull<>()
+        );
+
+        yamlFile.set("def.sec[1]", 20);
+
+        MatcherAssert.assertThat(
+                "Setting by index a section from the defaults must set the value!",
+                yamlFile.get("def.sec.y"),
+                new IsEqual<>(20)
+        );
+
+        MatcherAssert.assertThat(
+                "Setting by index a section from the defaults must not modify the defaults!",
+                yamlFile.getDefaults().get("def.sec.y"),
+                new IsEqual<>(2)
+        );
+
+        MatcherAssert.assertThat(
+                "Wrong default value!",
+                yamlFile.get("def.sec.x"),
+                new IsEqual<>(1)
+        );
+    }
+
+    @Test
     void indentListFormat() throws Exception {
         final List<String> list = Arrays.asList("entry 1", "entry 2");
 

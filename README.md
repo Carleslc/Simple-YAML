@@ -52,7 +52,7 @@ If you are using Maven you do not need to download the jar. Instead, add this re
 <dependency>
     <groupId>com.github.Carleslc.Simple-YAML</groupId>
     <artifactId>Simple-Yaml</artifactId>
-    <version>1.8.5</version>
+    <version>1.8.6</version>
 </dependency>
 ```
 
@@ -67,7 +67,7 @@ You can also use `me.carleslc.Simple-YAML` as the _groupId_.
 <dependency>
     <groupId>com.github.Carleslc.Simple-YAML</groupId>
     <artifactId>Simple-Configuration</artifactId>
-    <version>1.8.5</version>
+    <version>1.8.6</version>
 </dependency>
 ```
 
@@ -92,7 +92,7 @@ allprojects {
 
 ```gradle
 dependencies {
-  implementation 'com.github.Carleslc.Simple-YAML:Simple-Yaml:1.8.5'
+  implementation 'com.github.Carleslc.Simple-YAML:Simple-Yaml:1.8.6'
 }
 ```
 
@@ -103,7 +103,7 @@ dependencies {
 
 ```gradle
 dependencies {
-  implementation 'com.github.Carleslc.Simple-YAML:Simple-Configuration:1.8.5'
+  implementation 'com.github.Carleslc.Simple-YAML:Simple-Configuration:1.8.6'
 }
 ```
 
@@ -135,5 +135,5 @@ For more information and methods see the **Javadoc**:
 This API uses _SnakeYAML_ underneath. It is already included in the [latest Simple-Yaml.jar](https://github.com/Carleslc/Simple-YAML/releases) and with the maven or gradle dependencies.
 
 * [SnakeYAML](https://codeberg.org/snakeyaml/snakeyaml)
-    + [Javadoc](https://javadoc.io/doc/org.yaml/snakeyaml/2.6/index.html)
+    + [Javadoc](https://javadoc.io/doc/org.yaml/snakeyaml/2.7/index.html)
     + [Documentation](https://codeberg.org/snakeyaml/snakeyaml/wiki)

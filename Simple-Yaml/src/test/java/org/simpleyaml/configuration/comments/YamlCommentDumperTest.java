@@ -18,6 +18,30 @@ import org.simpleyaml.utils.StringUtils;
 class YamlCommentDumperTest {
 
     @Test
+    void dumpLineBreak() throws IOException {
+        final YamlFile yamlFile = new YamlFile();
+        yamlFile.options().useComments(true);
+        yamlFile.setComment("a", "Block\nmultiline comment");
+        yamlFile.set("a", "value");
+        yamlFile.setComment("a", "side", CommentType.SIDE);
+        yamlFile.set("b.c", Arrays.asList("x", "y"));
+        yamlFile.setComment("b.c", "list");
+        yamlFile.setFooter("footer");
+
+        final String expected = "# Block\n# multiline comment\na: value # side\nb:\n  # list\n  c:\n    - x\n    - y\n# footer\n";
+
+        // Line break is \n in every platform (saveToString strips \r, so the writer output is checked)
+        final StringWriter writer = new StringWriter();
+        yamlFile.save(writer);
+
+        MatcherAssert.assertThat(
+            "Line break must be \\n in every platform!",
+            writer.toString(),
+            new IsEqual<>(expected)
+        );
+    }
+
+    @Test
     void dump() throws IOException {
         final String content = "test: 'test'\n" + "test-2: 'test-2'\n" + "test-3: 'test-3 #'\n";
         final YamlConfiguration configuration = new YamlConfiguration();

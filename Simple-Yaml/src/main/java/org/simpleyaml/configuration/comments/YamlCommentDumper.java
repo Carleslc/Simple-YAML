@@ -37,7 +37,7 @@ public class YamlCommentDumper extends YamlCommentReader {
 
         while (this.nextLine()) {
             this.processLine();
-            this.writer.newLine();
+            this.writer.write('\n');
         }
 
         // Append end of file (footer) comment (null path), if found
@@ -133,7 +133,7 @@ public class YamlCommentDumper extends YamlCommentReader {
 
         if (this.explicitBlock != null) {
             this.writer.write(this.explicitBlock.toString());
-            this.writer.newLine();
+            this.writer.write('\n');
             this.explicitBlock = null;
         }
     }
@@ -143,7 +143,7 @@ public class YamlCommentDumper extends YamlCommentReader {
             this.writer.write(comment);
 
             if (!comment.endsWith("\n")) {
-                this.writer.newLine();
+                this.writer.write('\n');
             }
         }
     }
@@ -182,21 +182,21 @@ public class YamlCommentDumper extends YamlCommentReader {
 
         // Read multiline block literal
         if (sideCommentParts.length > 1 && this.nextLine()) {
-            this.writer.newLine();
+            this.writer.write('\n');
             this.writer.write(this.currentLine);
 
             while (this.nextLine() && this.isLiteral) { // is still literal after reading next line
-                this.writer.newLine();
+                this.writer.write('\n');
                 this.writer.write(this.currentLine);
             }
 
             // Append side comment below
-            this.writer.newLine();
+            this.writer.write('\n');
             this.writer.write(sideCommentParts[1]);
 
             if (this.stage != ReaderStage.END_OF_FILE) {
                 // Track last line read that is not literal
-                this.writer.newLine();
+                this.writer.write('\n');
                 this.processLine();
             }
         }
@@ -255,7 +255,7 @@ public class YamlCommentDumper extends YamlCommentReader {
         if (this.isLiteral && this.quoteNotation != ReadingQuoteStyle.LITERAL) {
             writer.write(this.currentLine); // ? | # comment
         } else {
-            writer.write(System.lineSeparator());
+            writer.write('\n');
 
             if (inQuoteBlock) {
                 writer.write(this.currentLine);

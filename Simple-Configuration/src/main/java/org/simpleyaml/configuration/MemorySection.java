@@ -342,7 +342,8 @@ public class MemorySection implements ConfigurationSection {
         }
 
         // Indexed
-        Object object = findIndexed(section, listIndex.group(1), Integer.parseInt(listIndex.group(2)));
+        final Integer index = StringUtils.parseListIndex(listIndex.group(2));
+        final Object object = index == null ? null : findIndexed(section, listIndex.group(1), index);
 
         return object != null ? object : def;
     }
@@ -373,21 +374,29 @@ public class MemorySection implements ConfigurationSection {
             this.setObjectRaw(section, node, value);
         } else {
             // Indexed
-            Object it = null;
-            String iterableNode = listIndex.group(1);
+            final String iterableNode = listIndex.group(1);
 
-            if (iterableNode != null && !iterableNode.isEmpty()) {
-                it = find(section, iterableNode);
-            }
+            // Container of the indexed element, or the section itself if there is no iterable node (e.g. "[0]")
+            final Object container = iterableNode != null && !iterableNode.isEmpty()
+                    ? find(section, iterableNode)
+                    : section;
+
+            // The container is only in the defaults: it must be copied to this configuration before modifying it
+            final boolean fromDefaults = container != null && container != section && section instanceof ConfigurationSection
+                    && ((ConfigurationSection) section).get(iterableNode, null) == null;
+
+            Object it = container;
 
             if (it instanceof MemorySection) {
-                it = ((MemorySection) section).map;
+                it = ((MemorySection) it).map;
             } else if (it instanceof ConfigurationSection) {
-                it = ((ConfigurationSection) section).getValues(false);
+                it = ((ConfigurationSection) it).getValues(false);
             }
 
-            if (it != null) {
-                int index = Integer.parseInt(listIndex.group(2));
+            final Integer parsedIndex = StringUtils.parseListIndex(listIndex.group(2));
+
+            if (it != null && parsedIndex != null) {
+                int index = parsedIndex;
 
                 if (it instanceof Map) {
                     int len = ((Map<K, V>) it).size();
@@ -399,36 +408,83 @@ public class MemorySection implements ConfigurationSection {
                         while (iterator.hasNext() && ++j <= index) {
                             key = iterator.next();
                         }
-                        this.setObjectRaw(section, key, value);
+                        final Object target = fromDefaults
+                                ? copyFromDefaults((ConfigurationSection) section, iterableNode, container)
+                                : container;
+                        if (target instanceof MemorySection) {
+                            // set the exact key, without parsing it as a path
+                            ((MemorySection) target).setObjectRaw(target, key, value);
+                        } else {
+                            this.setObjectRaw(target, key, value);
+                        }
                     }
                 } else if (it instanceof List) {
-                    final List<V> list = (List<V>) it;
-                    int len = list.size();
+                    List<V> list = (List<V>) it;
+                    final int len = list.size();
+                    final boolean removeLast = value == null && index == -1 && len > 0;
+                    final boolean add = value != null && (index == -1 || index == len);
+                    index = asListIndex(index, len);
 
-                    if (value == null && index == -1 && !list.isEmpty()) {
-                        list.remove(len - 1);
-                    } else if (value != null && (index == -1 || index == len)) {
-                        list.add(value);
-                    } else {
-                        index = asListIndex(index, len);
-                        if (index >= 0 && index < len) {
-                            if (value == null) {
-                                list.remove(index);
-                            } else {
-                                list.set(index, value);
-                            }
+                    if (removeLast || add || (index >= 0 && index < len)) {
+                        if (fromDefaults) {
+                            list = (List<V>) copyFromDefaults((ConfigurationSection) section, iterableNode, list);
+                        }
+                        if (removeLast) {
+                            list.remove(len - 1);
+                        } else if (add) {
+                            list.add(value);
+                        } else if (value == null) {
+                            list.remove(index);
+                        } else {
+                            list.set(index, value);
                         }
                     }
                 } else if (it instanceof Collection && value != null) {
-                    final Collection<V> collection = (Collection<V>) it;
-                    int len = collection.size();
+                    Collection<V> collection = (Collection<V>) it;
+                    final int len = collection.size();
 
                     if (index == -1 || index == 0 || index == len) {
-                        ((Collection<V>) it).add(value);
+                        if (fromDefaults) {
+                            collection = (Collection<V>) copyFromDefaults((ConfigurationSection) section, iterableNode, collection);
+                        }
+                        collection.add(value);
                     }
                 }
             }
         }
+    }
+
+    /**
+     * Copies a container found only in the defaults to the provided section,
+     * so it can be modified without modifying the defaults.
+     *
+     * @param section the parent section of the container
+     * @param node the key of the container in the section
+     * @param container the container from the defaults
+     * @return the copy of the container in the section
+     */
+    private static Object copyFromDefaults(final ConfigurationSection section, final String node, final Object container) {
+        if (container instanceof ConfigurationSection) {
+            return section.createSection(node);
+        }
+
+        final Object copy;
+
+        if (container instanceof Map) {
+            copy = new LinkedHashMap<>((Map<?, ?>) container);
+        } else if (container instanceof List) {
+            copy = new ArrayList<>((List<?>) container);
+        } else if (container instanceof Set) {
+            copy = new LinkedHashSet<>((Set<?>) container);
+        } else if (container instanceof Collection) {
+            copy = new ArrayList<>((Collection<?>) container);
+        } else {
+            return container;
+        }
+
+        section.set(node, copy);
+
+        return copy;
     }
 
     @SuppressWarnings("unchecked")
@@ -458,7 +514,8 @@ public class MemorySection implements ConfigurationSection {
         }
 
         // Indexed
-        final Object section = findIndexed(parent, listIndex.group(1), Integer.parseInt(listIndex.group(2)));
+        final Integer index = StringUtils.parseListIndex(listIndex.group(2));
+        final Object section = index == null ? null : findIndexed(parent, listIndex.group(1), index);
 
         return isSection(section) ? section : null;
     }

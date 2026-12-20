@@ -1,0 +1,62 @@
+name: Docs
+
+# Builds the site (README with Jekyll) and the javadoc, and publishes them on GitHub Pages from master.
+# In pull requests it only checks that the site and the javadoc can be generated.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Generate documentation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the site with Jekyll
+        uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./
+          destination: ./_site
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17 # as jitpack.yml
+          cache: maven
+      - name: Generate javadoc
+        run: ./mvnw -B -ntp -DskipTests package javadoc:javadoc javadoc:aggregate
+      - name: Add javadoc to the site
+        # doc: both modules, doc/Simple-Yaml and doc/Simple-Configuration: each module
+        run: |
+          sudo rm -rf _site/doc
+          sudo mkdir -p _site/doc
+          sudo cp -r target/reports/apidocs/. _site/doc
+          sudo cp -r Simple-Yaml/target/reports/apidocs _site/doc/Simple-Yaml
+          sudo cp -r Simple-Configuration/target/reports/apidocs _site/doc/Simple-Configuration
+      - uses: actions/upload-pages-artifact@v5
+        if: github.event_name != 'pull_request'
+        with:
+          path: _site
+
+  deploy:
+    name: Publish on GitHub Pages
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

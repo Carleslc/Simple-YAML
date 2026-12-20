@@ -2,6 +2,7 @@ package org.simpleyaml.utils;
 
 import org.hamcrest.MatcherAssert;
 import org.hamcrest.core.IsEqual;
+import org.hamcrest.core.IsNull;
 import org.junit.jupiter.api.Test;
 import org.simpleyaml.configuration.file.YamlConfiguration;
 
@@ -453,6 +454,46 @@ public class StringUtilsTest {
                 "The separator index is not correct!",
                 StringUtils.firstSeparatorIndex("a\\.b.c", sep),
                 new IsEqual<>(4)
+        );
+    }
+
+    @Test
+    void parseListIndex() {
+        MatcherAssert.assertThat(
+                "A valid index is not parsed correctly!",
+                StringUtils.parseListIndex("0"),
+                new IsEqual<>(0)
+        );
+
+        MatcherAssert.assertThat(
+                "A valid negative index is not parsed correctly!",
+                StringUtils.parseListIndex("-1"),
+                new IsEqual<>(-1)
+        );
+
+        MatcherAssert.assertThat(
+                "The int bounds are not parsed correctly!",
+                StringUtils.parseListIndex(String.valueOf(Integer.MAX_VALUE)),
+                new IsEqual<>(Integer.MAX_VALUE)
+        );
+
+        MatcherAssert.assertThat(
+                "The int bounds are not parsed correctly!",
+                StringUtils.parseListIndex(String.valueOf(Integer.MIN_VALUE)),
+                new IsEqual<>(Integer.MIN_VALUE)
+        );
+
+        // Indices that overflow the int range must be reported as out of bounds (null), not throw.
+        MatcherAssert.assertThat(
+                "An index above the int range should be null, not throw!",
+                StringUtils.parseListIndex("99999999999999"),
+                new IsNull<>()
+        );
+
+        MatcherAssert.assertThat(
+                "An index below the int range should be null, not throw!",
+                StringUtils.parseListIndex("-99999999999999"),
+                new IsNull<>()
         );
     }
 }

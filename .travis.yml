@@ -1,4 +1,12 @@
 language: java
+dist: jammy
+jdk: openjdk17 # as jitpack.yml
 install: true
 script:
-  - mvn install -Dgpg.skip=true -B -ntp
+  # Build like JitPack, with the Maven wrapper, and run the tests
+  - ./mvnw -B -ntp install
+  # Check that the library is compiled for Java 8
+  - |
+    versions=$(find Simple-Configuration/target/classes Simple-Yaml/target/classes -name '*.class' -exec javap -v {} + | grep 'major version' | sort -u)
+    echo "$versions"
+    [ "$versions" = "  major version: 52" ]

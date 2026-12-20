@@ -1,0 +1,4 @@
+# Build with JDK 17 and the Maven wrapper (surefire needs Maven 3.9 or newer),
+# the library is still compiled for Java 8
+jdk:
+  - openjdk17
