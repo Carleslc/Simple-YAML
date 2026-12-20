@@ -220,7 +220,8 @@ public class KeyTree implements Iterable<KeyTree.Node> {
                     } else {
                         node = this;
                     }
-                    return node.getElement(Integer.parseInt(listIndex.group(2)), add);
+                    final Integer index = StringUtils.parseListIndex(listIndex.group(2));
+                    return index != null ? node.getElement(index, add) : null;
                 }
             }
             if (priority && this.isList) {

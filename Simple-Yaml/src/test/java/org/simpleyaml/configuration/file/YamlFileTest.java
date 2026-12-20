@@ -1490,7 +1490,7 @@ class YamlFileTest {
     }
 
     @Test
-    void getSetIndexOutOfIntRange() {
+    void getSetIndexOutOfIntRange() throws IOException {
         final YamlFile yamlFile = new YamlFile();
         yamlFile.set("list", new ArrayList<>(Arrays.asList(1, 2, 3)));
 
@@ -1527,6 +1527,28 @@ class YamlFileTest {
                 "Setting at an out-of-int-range index must leave the list unchanged!",
                 yamlFile.get("list"),
                 new IsEqual<>(Arrays.asList(1, 2, 3))
+        );
+
+        // Comments at an out-of-int-range index must be ignored, not throw.
+        yamlFile.setComment("list[99999999999999]", "Out of bounds comment");
+        yamlFile.setComment("list[-99999999999999]", "Out of bounds comment", CommentType.SIDE);
+
+        MatcherAssert.assertThat(
+                "A comment at an out-of-int-range index should be null, not throw!",
+                yamlFile.getComment("list[99999999999999]"),
+                new IsNull<>()
+        );
+
+        MatcherAssert.assertThat(
+                "A side comment at a negative out-of-int-range index should be null, not throw!",
+                yamlFile.getComment("list[-99999999999999]", CommentType.SIDE),
+                new IsNull<>()
+        );
+
+        MatcherAssert.assertThat(
+                "Comments at an out-of-int-range index must not be dumped!",
+                yamlFile.saveToString(),
+                new IsEqual<>("list:\n  - 1\n  - 2\n  - 3\n")
         );
     }
 
