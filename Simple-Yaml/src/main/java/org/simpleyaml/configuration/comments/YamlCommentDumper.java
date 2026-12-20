@@ -7,6 +7,8 @@ import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.io.Writer;
+import java.util.ArrayList;
+import java.util.List;
 
 public class YamlCommentDumper extends YamlCommentReader {
 
@@ -18,6 +20,17 @@ public class YamlCommentDumper extends YamlCommentReader {
     protected StringWriter multilineKeyBlock;
 
     protected KeyTree.Node commentNode, commentNodeFallback, firstListMapElement;
+
+    /**
+     * The node of the current line in the dumped content.
+     */
+    protected KeyTree.Node readerNode;
+
+    /**
+     * Comment nodes of the nested list elements in the current line (<code>- - value</code>), from the outermost to the innermost.
+     * <p>An element is null if the nested list element has no comment node.</p>
+     */
+    protected List<KeyTree.Node> nestedListElements;
 
     public YamlCommentDumper(final YamlCommentMapper yamlCommentMapper, final DumperBus.Dumper source, final Writer writer) {
         super(yamlCommentMapper.options());
@@ -70,20 +83,33 @@ public class YamlCommentDumper extends YamlCommentReader {
     }
 
     protected void clearSection() {
-        this.commentNode = this.commentNodeFallback = this.firstListMapElement = null;
+        this.commentNode = this.commentNodeFallback = this.firstListMapElement = this.readerNode = null;
+        this.nestedListElements = null;
         if (this.isSectionEnd()) {
             this.clearCurrentNode();
         }
     }
 
     public void getCommentNode(final KeyTree.Node readerNode) {
+        this.readerNode = readerNode;
         if (readerNode != null) {
             this.commentNode = this.getNode(readerNode.getPath()); // key or list element by index
 
-            if (this.commentNode != null) {
-                if (this.commentNode.parent != null && this.commentNode.parent.isList && this.commentNode.size() > 0) {
-                    this.checkFirstListMapElement(this.commentNode, readerNode); // first key for list maps
+            KeyTree.Node innermost = this.commentNode;
+
+            if (this.lineElements != null) {
+                // Nested list elements in the same line (- - value)
+                for (int i = 1; i < this.lineElements.size(); i++) {
+                    innermost = this.getNode(this.lineElements.get(i).getPath());
+                    if (this.nestedListElements == null) {
+                        this.nestedListElements = new ArrayList<>();
+                    }
+                    this.nestedListElements.add(innermost);
                 }
+            }
+
+            if (innermost != null && this.firstListMapKey != null) {
+                this.checkFirstListMapElement(innermost, this.firstListMapKey); // first key for list maps
             }
 
             if (this.commentNode == null ||
@@ -96,22 +122,14 @@ public class YamlCommentDumper extends YamlCommentReader {
     }
 
     protected void checkFirstListMapElement(final KeyTree.Node commentNode, final KeyTree.Node readerNode) {
-        // First list map element block and side comment can be either the list[0] or first list[0].element node
-        final KeyTree.Node first = commentNode.getFirst();
-        final Integer elementIndex = first.getElementIndex();
-        if (elementIndex != null) {
-            if (elementIndex == 0) {
-                this.firstListMapElement = first; // first element of a nested list
-            }
-        } else {
-            // First key of the list map element, that may not be the first child if its comment was added later
-            final String name = readerNode.getName();
-            if (name != null) {
-                for (final KeyTree.Node child : commentNode) {
-                    if (child.getElementIndex() == null && name.equals(child.getName())) {
-                        this.firstListMapElement = child;
-                        break;
-                    }
+        // The first key of a list map element shares its line with the element (- key: value).
+        // It may not be the first child if its comment was added later.
+        final String name = readerNode.getName();
+        if (name != null) {
+            for (final KeyTree.Node child : commentNode) {
+                if (child.getElementIndex() == null && name.equals(child.getName())) {
+                    this.firstListMapElement = child;
+                    break;
                 }
             }
         }
@@ -123,20 +141,24 @@ public class YamlCommentDumper extends YamlCommentReader {
     }
 
     protected void appendBlockComment() throws IOException {
-        String blockComment = null;
+        KeyTree.Node blockCommentNode = this.commentNode;
 
-        if (this.commentNode != null) {
-            blockComment = this.commentNode.getComment();
+        if ((blockCommentNode == null || blockCommentNode.getComment() == null) && this.commentNodeFallback != null) {
+            blockCommentNode = this.commentNodeFallback;
         }
 
-        if (blockComment == null && this.commentNodeFallback != null) {
-            blockComment = this.commentNodeFallback.getComment();
-        }
+        final String blockComment = this.readerNode != null
+                ? getComment(blockCommentNode, this.readerNode.getIndentation())
+                : (blockCommentNode != null ? blockCommentNode.getComment() : null);
 
-        this.appendBlockComment(blockComment);
+        if (this.lineElementColumns != null && (this.nestedListElements != null || this.firstListMapKey != null)) {
+            this.appendListElementComments(blockComment);
+        } else {
+            this.appendBlockComment(blockComment);
 
-        if (this.firstListMapElement != null) {
-            this.appendBlockComment(this.firstListMapElement.getComment());
+            if (this.firstListMapElement != null) {
+                this.appendBlockComment(getComment(this.firstListMapElement, this.firstListMapKey.getIndentation()));
+            }
         }
 
         if (this.explicitBlock != null) {
@@ -144,6 +166,155 @@ public class YamlCommentDumper extends YamlCommentReader {
             this.writer.write('\n');
             this.explicitBlock = null;
         }
+    }
+
+    /**
+     * Append the block comments of the nodes that share a list element line:
+     * the outermost list element, the nested list elements (<code>- - value</code>)
+     * and the first key of a list map element (<code>- key: value</code>).
+     * <p>The comments are read back by their indentation, so every comment line must be indented
+     * at least like its node and less than the next inner node, and the comment of the outermost list element
+     * not deeper than its <code>-</code>.
+     * Otherwise the comment is indented like its node (e.g. if the comment was read with other indentation).</p>
+     *
+     * @param elementComment the comment of the outermost list element
+     * @throws IOException if any problem arise while writing
+     */
+    protected void appendListElementComments(final String elementComment) throws IOException {
+        final List<String> comments = new ArrayList<>();
+        final List<Integer> columns = new ArrayList<>();
+
+        comments.add(elementComment);
+        columns.add(this.lineElementColumns.get(0));
+
+        if (this.nestedListElements != null) {
+            for (int i = 0; i < this.nestedListElements.size(); i++) {
+                final KeyTree.Node nested = this.nestedListElements.get(i);
+                final int column = this.lineElementColumns.get(i + 1);
+                comments.add(getComment(nested, column));
+                columns.add(column);
+            }
+        }
+
+        if (this.firstListMapKey != null) {
+            final int column = this.firstListMapKey.getIndentation();
+            comments.add(getComment(this.firstListMapElement, column));
+            columns.add(column);
+        }
+
+        for (int i = 0; i < comments.size(); i++) {
+            final int column = columns.get(i);
+            final int min = i == 0 ? 0 : column;
+            // The comment of the outermost list element is not indented deeper than its -,
+            // otherwise it could be read as a side comment below the last key above it
+            final int max = i == 0 ? column + 1 : (i + 1 < columns.size() ? columns.get(i + 1) : Integer.MAX_VALUE);
+            this.appendBlockComment(alignComment(comments.get(i), min, max, column));
+        }
+    }
+
+    /**
+     * Get the block comment of a node, indented for a column.
+     * <p>The comment is moved like its node if the node is dumped in other column
+     * (e.g. if the comment was read with other indentation), so it is kept relative to its node.</p>
+     *
+     * @param node the comment node, or null
+     * @param column the column of the node in the dumped content
+     * @return the raw block comment indented for the column, or null if the node has no comment
+     */
+    protected static String getComment(final KeyTree.Node node, final int column) {
+        return node != null ? indentComment(node.getComment(), column - node.getIndentation()) : null;
+    }
+
+    /**
+     * Get the side comment of a node, with the side comment lines below the node indented for a column.
+     *
+     * @param node the comment node, or null
+     * @param column the column of the node in the dumped content
+     * @return the raw side comment, or null if the node has no side comment
+     */
+    protected static String getSideComment(final KeyTree.Node node, final int column) {
+        if (node == null || node.getSideComment() == null) {
+            return null;
+        }
+        final String[] parts = StringUtils.splitNewLines(node.getSideComment(), 2);
+        if (parts.length < 2) {
+            return node.getSideComment();
+        }
+        return parts[0] + '\n' + indentComment(parts[1], column - node.getIndentation());
+    }
+
+    /**
+     * Indent the lines of a comment.
+     *
+     * @param comment the raw comment
+     * @param shift the indentation to add to every comment line, or to remove if negative
+     * @return the comment indented
+     */
+    protected static String indentComment(final String comment, final int shift) {
+        if (comment == null || shift == 0) {
+            return comment;
+        }
+        final String[] lines = comment.split("\n", -1);
+        final StringBuilder indented = new StringBuilder();
+        for (int i = 0; i < lines.length; i++) {
+            final String line = lines[i];
+            if (i > 0) {
+                indented.append('\n');
+            }
+            final int lineIndent = leadingSpaces(line);
+            if (lineIndent == line.length()) {
+                indented.append(line); // blank line
+            } else if (shift > 0) {
+                indented.append(StringUtils.indentation(shift)).append(line);
+            } else {
+                indented.append(line.substring(Math.min(-shift, lineIndent)));
+            }
+        }
+        return indented.toString();
+    }
+
+    /**
+     * Indent a comment like a column if any comment line is not indented within a range.
+     *
+     * @param comment the raw comment
+     * @param min the minimum indentation of the comment lines
+     * @param max the indentation that the comment lines cannot reach
+     * @param column the indentation of the comment if it is not within the range
+     * @return the comment, indented like the column if needed
+     */
+    protected static String alignComment(final String comment, final int min, final int max, final int column) {
+        if (comment == null) {
+            return null;
+        }
+        final String[] lines = comment.split("\n", -1);
+        int minIndent = Integer.MAX_VALUE;
+        boolean aligned = true;
+        for (final String line : lines) {
+            final int lineIndent = leadingSpaces(line);
+            if (lineIndent < line.length()) {
+                minIndent = Math.min(minIndent, lineIndent);
+                aligned &= lineIndent >= min && lineIndent < max;
+            }
+        }
+        if (aligned) {
+            return comment;
+        }
+        final int shift = column - minIndent;
+        final StringBuilder aligner = new StringBuilder();
+        for (int i = 0; i < lines.length; i++) {
+            final String line = lines[i];
+            if (i > 0) {
+                aligner.append('\n');
+            }
+            if (leadingSpaces(line) == line.length()) {
+                aligner.append(line); // blank line
+            } else if (shift >= 0) {
+                aligner.append(StringUtils.indentation(shift)).append(line);
+            } else {
+                aligner.append(line.substring(-shift));
+            }
+        }
+        return aligner.toString();
     }
 
     protected void appendBlockComment(final String comment) throws IOException {
@@ -157,19 +328,34 @@ public class YamlCommentDumper extends YamlCommentReader {
     }
 
     protected void appendSideComment() throws IOException {
+        // A line may have more nodes: nested list elements (- - value) and the first key of a list map element (- key: value)
+        final List<String> sideComments = new ArrayList<>();
+
+        final int column = this.readerNode != null ? this.readerNode.getIndentation() : 0;
+
         String sideComment = null;
 
         if (this.commentNode != null) {
-            sideComment = this.commentNode.getSideComment();
-        }
-
-        if (sideComment == null && this.firstListMapElement != null) {
-            sideComment = this.firstListMapElement.getSideComment();
+            sideComment = this.readerNode != null ? getSideComment(this.commentNode, column) : this.commentNode.getSideComment();
         }
 
         if (sideComment == null && this.commentNodeFallback != null) {
-            sideComment = this.commentNodeFallback.getSideComment();
+            sideComment = this.readerNode != null ? getSideComment(this.commentNodeFallback, column) : this.commentNodeFallback.getSideComment();
         }
+
+        addSideComment(sideComments, sideComment);
+
+        if (this.nestedListElements != null) {
+            for (int i = 0; i < this.nestedListElements.size(); i++) {
+                addSideComment(sideComments, getSideComment(this.nestedListElements.get(i), this.lineElementColumns.get(i + 1)));
+            }
+        }
+
+        if (this.firstListMapElement != null) {
+            addSideComment(sideComments, getSideComment(this.firstListMapElement, this.firstListMapKey.getIndentation()));
+        }
+
+        sideComment = mergeSideComments(sideComments);
 
         this.readValue();
 
@@ -180,6 +366,42 @@ public class YamlCommentDumper extends YamlCommentReader {
                 this.writer.write(sideComment);
             }
         }
+    }
+
+    private static void addSideComment(final List<String> sideComments, final String sideComment) {
+        if (sideComment != null && !sideComment.isEmpty()) {
+            sideComments.add(sideComment);
+        }
+    }
+
+    /**
+     * Merge the side comments of the nodes that share a line, so none of them is lost.
+     *
+     * @param sideComments the raw side comments, in the order of the nodes in the line
+     * @return the side comment of the line, or null if there are no side comments
+     */
+    protected static String mergeSideComments(final List<String> sideComments) {
+        if (sideComments.isEmpty()) {
+            return null;
+        }
+        if (sideComments.size() == 1) {
+            return sideComments.get(0);
+        }
+        final StringBuilder line = new StringBuilder();
+        final StringBuilder below = new StringBuilder();
+        for (final String sideComment : sideComments) {
+            final String[] parts = StringUtils.splitNewLines(sideComment, 2);
+            if (!parts[0].isEmpty()) {
+                if (!isSpace(parts[0].charAt(0))) {
+                    line.append(' ');
+                }
+                line.append(parts[0]);
+            }
+            if (parts.length > 1) {
+                below.append('\n').append(parts[1]); // side comment below
+            }
+        }
+        return line.append(below).toString();
     }
 
     protected void appendSideCommentLiteral(final String sideComment) throws IOException {

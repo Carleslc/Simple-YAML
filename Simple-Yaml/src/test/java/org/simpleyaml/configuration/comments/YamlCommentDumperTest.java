@@ -10,6 +10,7 @@ import java.util.Map;
 
 import org.hamcrest.MatcherAssert;
 import org.hamcrest.core.IsEqual;
+import org.hamcrest.core.IsNull;
 import org.junit.jupiter.api.Test;
 import org.simpleyaml.configuration.file.YamlConfiguration;
 import org.simpleyaml.configuration.file.YamlFile;
@@ -200,6 +201,77 @@ class YamlCommentDumperTest {
                 "    # j\n" +
                 "    j: b\n")
         );
+    }
+
+    @Test
+    void dumpNestedListComments() throws IOException {
+        final YamlFile yamlFile = new YamlFile();
+        yamlFile.set("list", Arrays.asList(Arrays.asList("a", "b"), "d"));
+
+        yamlFile.setComment("list[0]", "outer");
+        yamlFile.setComment("list[0][0]", "a");
+        yamlFile.setComment("list[0][0]", "side a", CommentType.SIDE);
+        yamlFile.setComment("list[0][1]", "b");
+        yamlFile.setComment("list[1]", "d");
+
+        final String expected = "list:\n" +
+                "  # outer\n" +
+                "      # a\n" +
+                "  -   - a # side a\n" +
+                "      # b\n" +
+                "      - b\n" +
+                "  # d\n" +
+                "  - d\n";
+
+        MatcherAssert.assertThat("Nested list comments are wrong!", yamlFile.saveToString(), new IsEqual<>(expected));
+
+        final YamlFile loaded = new YamlFile();
+        loaded.options().useComments(true);
+        loaded.loadFromString(expected);
+
+        MatcherAssert.assertThat(loaded.getComment("list[0]"), new IsEqual<>("outer"));
+        MatcherAssert.assertThat(loaded.getComment("list[0][0]"), new IsEqual<>("a"));
+        MatcherAssert.assertThat(loaded.getComment("list[0][0]", CommentType.SIDE), new IsEqual<>("side a"));
+        MatcherAssert.assertThat(loaded.getComment("list[0][1]"), new IsEqual<>("b"));
+        MatcherAssert.assertThat(loaded.getComment("list[1]"), new IsEqual<>("d"));
+        MatcherAssert.assertThat(loaded.saveToString(), new IsEqual<>(expected));
+    }
+
+    @Test
+    void dumpListMapComments() throws IOException {
+        final Map<String, Object> first = new LinkedHashMap<>();
+        first.put("k", "a");
+        first.put("j", "b");
+        final Map<String, Object> second = new LinkedHashMap<>();
+        second.put("k", "c");
+        second.put("j", "d");
+
+        final YamlFile yamlFile = new YamlFile();
+        yamlFile.set("list", Arrays.asList(first, second));
+
+        // Side comments of the nodes that share a line are merged
+        yamlFile.setComment("list[0]", "element side", CommentType.SIDE);
+        yamlFile.setComment("list[0].k", "key side", CommentType.SIDE);
+        // First key comment below the keys of the previous element
+        yamlFile.setComment("list[1].k", "second k");
+
+        final String expected = "list:\n" +
+                "  - k: a # element side # key side\n" +
+                "    j: b\n" +
+                "    # second k\n" +
+                "  - k: c\n" +
+                "    j: d\n";
+
+        MatcherAssert.assertThat("List map comments are wrong!", yamlFile.saveToString(), new IsEqual<>(expected));
+
+        final YamlFile loaded = new YamlFile();
+        loaded.options().useComments(true);
+        loaded.loadFromString(expected);
+
+        MatcherAssert.assertThat(loaded.getComment("list[0]", CommentType.SIDE), new IsEqual<>("element side # key side"));
+        MatcherAssert.assertThat(loaded.getComment("list[0].j", CommentType.SIDE), new IsNull<>());
+        MatcherAssert.assertThat(loaded.getComment("list[1].k"), new IsEqual<>("second k"));
+        MatcherAssert.assertThat(loaded.saveToString(), new IsEqual<>(expected));
     }
 
     @Test

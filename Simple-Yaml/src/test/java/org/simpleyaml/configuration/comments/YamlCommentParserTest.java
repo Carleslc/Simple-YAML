@@ -125,6 +125,112 @@ final class YamlCommentParserTest {
     }
 
     @Test
+    void parseNestedListComments() throws IOException {
+        final String content = "list:\n" +
+                "  # outer\n" +
+                "    # inner\n" +
+                "  - - a # side a\n" +
+                "    # b\n" +
+                "    - b\n" +
+                "  # three levels\n" +
+                "    # level 2\n" +
+                "      # level 3\n" +
+                "  - - - c\n" +
+                "  # d\n" +
+                "  - d\n";
+
+        final YamlFile yamlFile = new YamlFile();
+        yamlFile.options().useComments(true);
+        yamlFile.loadFromString(content);
+
+        final String saved = yamlFile.saveToString();
+
+        final YamlFile loaded = new YamlFile();
+        loaded.options().useComments(true);
+        loaded.loadFromString(saved);
+
+        for (final YamlFile file : new YamlFile[] { yamlFile, loaded }) {
+            MatcherAssert.assertThat(file.getComment("list[0]"), new IsEqual<>("outer"));
+            MatcherAssert.assertThat(file.getComment("list[0][0]"), new IsEqual<>("inner"));
+            MatcherAssert.assertThat(file.getComment("list[0][0]", CommentType.SIDE), new IsEqual<>("side a"));
+            MatcherAssert.assertThat(file.getComment("list[0][1]"), new IsEqual<>("b"));
+            MatcherAssert.assertThat(file.getComment("list[1]"), new IsEqual<>("three levels"));
+            MatcherAssert.assertThat(file.getComment("list[1][0]"), new IsEqual<>("level 2"));
+            MatcherAssert.assertThat(file.getComment("list[1][0][0]"), new IsEqual<>("level 3"));
+            MatcherAssert.assertThat(file.getComment("list[2]"), new IsEqual<>("d"));
+        }
+
+        MatcherAssert.assertThat(loaded.saveToString(), new IsEqual<>(saved));
+    }
+
+    @Test
+    void parseNestedListLayouts() throws IOException {
+        final String content = "list:\n" +
+                "- - k: v\n" +
+                "    # j\n" +
+                "    j: w\n" +
+                "- key: |-\n" +
+                "    text\n" +
+                "  # literal j\n" +
+                "  j: x\n" +
+                "-   - |-\n" +
+                "      text\n" +
+                "    # literal b\n" +
+                "    - b\n" +
+                "# d\n" +
+                "- d\n" +
+                "# key\n" +
+                "key: v\n";
+
+        final YamlFile yamlFile = new YamlFile();
+        yamlFile.options().useComments(true);
+        yamlFile.loadFromString(content);
+
+        final String saved = yamlFile.saveToString();
+
+        final YamlFile loaded = new YamlFile();
+        loaded.options().useComments(true);
+        loaded.loadFromString(saved);
+
+        for (final YamlFile file : new YamlFile[] { yamlFile, loaded }) {
+            MatcherAssert.assertThat(file.getComment("list[0][0].j"), new IsEqual<>("j"));
+            MatcherAssert.assertThat(file.getComment("list[1].j"), new IsEqual<>("literal j"));
+            MatcherAssert.assertThat(file.getComment("list[2][1]"), new IsEqual<>("literal b"));
+            MatcherAssert.assertThat(file.getComment("list[3]"), new IsEqual<>("d"));
+            MatcherAssert.assertThat(file.getComment("key"), new IsEqual<>("key"));
+            MatcherAssert.assertThat(file.getList("list[2]"), new IsEqual<>(Arrays.asList("text", "b")));
+        }
+
+        MatcherAssert.assertThat(loaded.saveToString(), new IsEqual<>(saved));
+    }
+
+    @Test
+    void parseReindentedComments() throws IOException {
+        final YamlFile yamlFile = new YamlFile();
+        yamlFile.options().useComments(true);
+        yamlFile.loadFromString("root:\n" +
+                "    # list\n" +
+                "    list:\n" +
+                "        # first\n" +
+                "        - k: a\n" +
+                "          # j\n" +
+                "          j: b\n" +
+                "    # key\n" +
+                "    key: v\n");
+
+        // Comments are moved with their keys
+        MatcherAssert.assertThat(yamlFile.saveToString(), new IsEqual<>("root:\n" +
+                "  # list\n" +
+                "  list:\n" +
+                "    # first\n" +
+                "    - k: a\n" +
+                "      # j\n" +
+                "      j: b\n" +
+                "  # key\n" +
+                "  key: v\n"));
+    }
+
+    @Test
     void parseFirstListMapElementSectionComments() throws IOException {
         final String content = "list:\n" +
                 "  # element\n" +
