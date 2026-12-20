@@ -374,17 +374,28 @@ public class MemorySection implements ConfigurationSection {
             this.setObjectRaw(section, node, value);
         } else {
             // Indexed
-            Object it = null;
-            String iterableNode = listIndex.group(1);
+            final String iterableNode = listIndex.group(1);
 
-            if (iterableNode != null && !iterableNode.isEmpty()) {
-                it = find(section, iterableNode);
+            // Container of the indexed element, or the section itself if there is no iterable node (e.g. "[0]")
+            final Object container = iterableNode != null && !iterableNode.isEmpty()
+                    ? find(section, iterableNode)
+                    : section;
+
+            // Where to set the indexed key if the container is a section
+            Object target = container;
+
+            if (container instanceof ConfigurationSection && container != section && section instanceof ConfigurationSection
+                    && ((ConfigurationSection) section).get(iterableNode, null) == null) {
+                // The section is only in the defaults: set the key in a new section of this configuration, so defaults are not modified
+                target = ((ConfigurationSection) section).createSection(iterableNode);
             }
 
+            Object it = container;
+
             if (it instanceof MemorySection) {
-                it = ((MemorySection) section).map;
+                it = ((MemorySection) it).map;
             } else if (it instanceof ConfigurationSection) {
-                it = ((ConfigurationSection) section).getValues(false);
+                it = ((ConfigurationSection) it).getValues(false);
             }
 
             final Integer parsedIndex = StringUtils.parseListIndex(listIndex.group(2));
@@ -402,7 +413,12 @@ public class MemorySection implements ConfigurationSection {
                         while (iterator.hasNext() && ++j <= index) {
                             key = iterator.next();
                         }
-                        this.setObjectRaw(section, key, value);
+                        if (target instanceof MemorySection) {
+                            // set the exact key, without parsing it as a path
+                            ((MemorySection) target).setObjectRaw(target, key, value);
+                        } else {
+                            this.setObjectRaw(target, key, value);
+                        }
                     }
                 } else if (it instanceof List) {
                     final List<V> list = (List<V>) it;
