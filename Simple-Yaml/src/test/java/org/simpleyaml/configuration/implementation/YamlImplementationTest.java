@@ -196,9 +196,16 @@ public class YamlImplementationTest {
 
             MatcherAssert.assertThat(
                     writer.toString(),
-                    new IsEqual<>(testCommentsSnakeYaml())
+                    new IsEqual<>(testCommentsSnakeYamlSerialize())
             );
         }
+    }
+
+    public static String testCommentsSnakeYamlSerialize() {
+        // Since snakeyaml 2.7, serializing the composed node keeps the list item comment above the - like the original file
+        return testCommentsSnakeYaml().replace(
+                "    - # Comment on a list item\n      entry # :)\n",
+                "    # Comment on a list item\n    - entry # :)\n");
     }
 
     public static String testCommentsSnakeYaml() {
