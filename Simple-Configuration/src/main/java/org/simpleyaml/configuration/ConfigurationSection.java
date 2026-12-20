@@ -823,6 +823,19 @@ public interface ConfigurationSection {
     ConfigurationSection getConfigurationSection(String path);
 
     /**
+     * Gets the requested ConfigurationSection by path.
+     * <p>
+     * Shorter alias of {@link #getConfigurationSection(String)}.
+     *
+     * @param path Path of the ConfigurationSection to get.
+     * @return Requested ConfigurationSection.
+     * @see #getConfigurationSection(String)
+     */
+    default ConfigurationSection getSection(final String path) {
+        return this.getConfigurationSection(path);
+    }
+
+    /**
      * Checks if the specified path is a ConfigurationSection.
      * <p>
      * If the path exists but is not a ConfigurationSection, this will return

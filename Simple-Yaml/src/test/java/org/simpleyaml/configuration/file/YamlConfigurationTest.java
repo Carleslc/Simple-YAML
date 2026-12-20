@@ -457,6 +457,39 @@ class YamlConfigurationTest {
                 new IsEqual<>(map));
     }
 
+    @Test
+    void getSection() throws Exception {
+        final YamlConfiguration configuration = new YamlConfiguration();
+        configuration.loadFromString("test:\n  nested:\n    key: value\n  number: 1\n");
+
+        MatcherAssert.assertThat(
+                "getSection must be an alias of getConfigurationSection!",
+                configuration.getSection("test.nested"),
+                new IsEqual<>(configuration.getConfigurationSection("test.nested")));
+
+        MatcherAssert.assertThat(
+                "Wrong value!",
+                configuration.getSection("test").getSection("nested").getString("key"),
+                new IsEqual<>("value"));
+
+        MatcherAssert.assertThat(
+                "A value that is not a section must return null!",
+                configuration.getSection("test.number"),
+                new IsNull<>());
+
+        MatcherAssert.assertThat(
+                "A missing path must return null!",
+                configuration.getSection("missing"),
+                new IsNull<>());
+
+        configuration.addDefault("defaults.key", "default");
+
+        MatcherAssert.assertThat(
+                "A missing section must return its default section!",
+                configuration.getSection("defaults").getString("key"),
+                new IsEqual<>("default"));
+    }
+
     @SuppressWarnings("SameParameterValue")
     private YamlConfiguration resourceLoadYamlConfiguration(final String file) throws IOException {
         return YamlConfiguration.loadConfiguration(() -> TestResources.getResourceInputStream(file));
