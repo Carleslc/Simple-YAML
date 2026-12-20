@@ -1553,6 +1553,24 @@ class YamlFileTest {
     }
 
     @Test
+    void getSetIndexInMap() {
+        final Map<String, Object> map = new LinkedHashMap<>();
+        map.put("list", new ArrayList<>(Arrays.asList(new ArrayList<>(Arrays.asList("a", "b")), "c")));
+
+        final YamlFile yamlFile = new YamlFile();
+        yamlFile.set("map", map); // map value, not a section
+
+        MatcherAssert.assertThat(yamlFile.get("map.list[0][1]"), new IsEqual<>("b"));
+        MatcherAssert.assertThat(yamlFile.get("map.list[0][-2]"), new IsEqual<>("a"));
+        MatcherAssert.assertThat(yamlFile.get("map.list[0][2]"), new IsNull<>());
+        MatcherAssert.assertThat(yamlFile.isList("map.list[0]"), new IsTrue());
+
+        yamlFile.set("map.list[0][1]", "B");
+
+        MatcherAssert.assertThat(yamlFile.get("map.list[0]"), new IsEqual<>(Arrays.asList("a", "B")));
+    }
+
+    @Test
     void commentListIndex() throws IOException {
         final YamlFile yamlFile = new YamlFile();
         yamlFile.set("list", Arrays.asList("a", "b"));

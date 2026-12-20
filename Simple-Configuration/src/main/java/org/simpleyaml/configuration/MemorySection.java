@@ -549,7 +549,16 @@ public class MemorySection implements ConfigurationSection {
                 it = ((MemorySection) configurationSection).getDefault(node);
             }
         } else if (section instanceof Map) {
-            it = ((Map<?, ?>) section).get(node);
+            final Map<?, ?> map = (Map<?, ?>) section;
+            it = map.get(node);
+            if (it == null && !map.containsKey(node)) {
+                // Indexed node inside a map value (e.g. list[0][1])
+                final Matcher listIndex = StringUtils.LIST_INDEX.matcher(node);
+                if (listIndex.matches()) {
+                    final Integer index = StringUtils.parseListIndex(listIndex.group(2));
+                    it = index == null ? null : findIndexed(section, listIndex.group(1), index);
+                }
+            }
         }
         return it;
     }
