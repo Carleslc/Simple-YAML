@@ -181,6 +181,28 @@ class YamlCommentDumperTest {
     }
 
     @Test
+    void dumpFirstListMapElementCommentAfterLoad() throws IOException {
+        final YamlFile yamlFile = new YamlFile();
+        yamlFile.options().useComments(true);
+        yamlFile.loadFromString("list:\n" +
+                "  - k: a\n" +
+                "    # j\n" +
+                "    j: b\n");
+
+        yamlFile.setComment("list[-1].k", "k");
+
+        MatcherAssert.assertThat(
+            "First key comment is not dumped!",
+            yamlFile.saveToString(),
+            new IsEqual<>("list:\n" +
+                "    # k\n" +
+                "  - k: a\n" +
+                "    # j\n" +
+                "    j: b\n")
+        );
+    }
+
+    @Test
     void getNode() throws IOException {
         final YamlConfiguration configuration = YamlConfiguration.loadConfigurationFromString("test: 'test'");
         final YamlCommentMapper mapper = new YamlCommentMapper(configuration.options());

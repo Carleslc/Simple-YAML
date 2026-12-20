@@ -1553,6 +1553,47 @@ class YamlFileTest {
     }
 
     @Test
+    void commentListIndex() throws IOException {
+        final YamlFile yamlFile = new YamlFile();
+        yamlFile.set("list", Arrays.asList("a", "b"));
+
+        yamlFile.setComment("list[0]", "first");
+        yamlFile.setComment("list[-1]", "last");
+        yamlFile.setComment("list[1]", "side", CommentType.SIDE); // same element as list[-1]
+
+        MatcherAssert.assertThat(yamlFile.getComment("list[1]"), new IsEqual<>("last"));
+        MatcherAssert.assertThat(yamlFile.getComment("list[-1]", CommentType.SIDE), new IsEqual<>("side"));
+        MatcherAssert.assertThat(yamlFile.getComment("list[-2]"), new IsEqual<>("first"));
+
+        // Out of bounds
+        MatcherAssert.assertThat(yamlFile.getComment("list[2]"), new IsNull<>());
+        MatcherAssert.assertThat(yamlFile.getComment("list[5]"), new IsNull<>());
+        MatcherAssert.assertThat(yamlFile.getComment("list[-3]"), new IsNull<>());
+
+        final String content = "list:\n" +
+                "  # first\n" +
+                "  - a\n" +
+                "  # last\n" +
+                "  - b # side\n";
+
+        MatcherAssert.assertThat(yamlFile.saveToString(), new IsEqual<>(content));
+
+        final YamlFile loaded = new YamlFile();
+        loaded.options().useComments(true);
+        loaded.loadFromString(content);
+
+        MatcherAssert.assertThat(loaded.getComment("list[-1]"), new IsEqual<>("last"));
+        MatcherAssert.assertThat(loaded.getComment("list[1]", CommentType.SIDE), new IsEqual<>("side"));
+        MatcherAssert.assertThat(loaded.getComment("list[-2]"), new IsEqual<>("first"));
+        MatcherAssert.assertThat(loaded.getComment("list[2]"), new IsNull<>());
+        MatcherAssert.assertThat(loaded.getComment("list[-3]"), new IsNull<>());
+
+        loaded.setComment("list[-1]", "last element");
+
+        MatcherAssert.assertThat(loaded.saveToString(), new IsEqual<>(content.replace("# last", "# last element")));
+    }
+
+    @Test
     void getSetSectionIndex() throws IOException {
         final YamlFile yamlFile = new YamlFile();
         yamlFile.set("a.sec.x", 1);

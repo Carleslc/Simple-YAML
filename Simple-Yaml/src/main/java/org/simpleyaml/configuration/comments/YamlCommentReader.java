@@ -5,8 +5,14 @@ import org.simpleyaml.utils.StringUtils;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.util.regex.Pattern;
 
 public abstract class YamlCommentReader extends YamlCommentMapper implements Closeable {
+
+    /**
+     * A list element without content in its line: <code>-</code> or <code>- # comment</code>
+     */
+    protected static final Pattern EMPTY_LIST_ELEMENT = Pattern.compile("^-(\\s+#.*)?$");
 
     protected String currentLine;
     protected String trim;
@@ -29,6 +35,21 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
     protected KeyTree.Node firstListMapKey;
     protected boolean isListElement = false;
 
+    /**
+     * If the current line is a list element without content in the same line (<code>-</code> or <code>- # comment</code>).
+     */
+    protected boolean isEmptyListElement = false;
+
+    /**
+     * The last list element without content in its line, until its content is read in the next lines.
+     */
+    protected KeyTree.Node emptyListElement;
+
+    /**
+     * The list element whose content starts in the current line, if the line above was an empty list element.
+     */
+    protected KeyTree.Node listElementContent;
+
     protected ReaderStage stage = ReaderStage.START;
 
     protected YamlCommentReader(final YamlConfigurationOptions options) {
@@ -42,12 +63,15 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
         this.position = -1;
         this.currentChar = '\0';
         this.isListElement = false;
+        this.isEmptyListElement = false;
         if (this.currentLine != null) {
             this.stage = ReaderStage.NEW_LINE;
             boolean literal = this.isLiteral;
             int indent = this.readIndent();
             this.trim = this.currentLine.substring(indent).trim();
             this.checkSpecialLines(literal, indent);
+            this.isEmptyListElement = this.isListElement && !this.isExplicit() && !this.isLiteral
+                    && this.quoteNotation == ReadingQuoteStyle.NONE && EMPTY_LIST_ELEMENT.matcher(this.trim).matches();
             return true;
         } else {
             this.indent = 0;
@@ -295,7 +319,7 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
 
     protected boolean isListChar() {
         if (this.currentChar == '-') {
-            this.isListElement = this.nextIsSpace();
+            this.isListElement = !this.hasNext() || this.nextIsSpace(); // - value or - (value in the next lines)
             return this.isListElement;
         }
         return false;
@@ -451,6 +475,11 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
             // Currently in a literal block, cannot add comments in this line
             return null;
         }
+        final KeyTree.Node emptyListElement = this.emptyListElement;
+        this.emptyListElement = null;
+        this.listElementContent = null;
+        this.firstListMapKey = null;
+
         if (this.isExplicit()) {
             return this.trackExplicit();
         }
@@ -458,14 +487,21 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
         // Save the line values before reading the key, because reading a multiline key advances to its continuation lines
         final int indent = this.indent;
         final boolean isListElement = this.isListElement;
+        final boolean isEmptyListElement = this.isEmptyListElement;
         final String line = this.currentLine;
 
         this.key = this.readKey();
-        this.firstListMapKey = null;
 
-        if (isListElement) {
+        if (emptyListElement != null && !isListElement && indent > emptyListElement.getIndentation()) {
+            // Content of the list element of the line above
+            this.trackListElementContent(emptyListElement, indent);
+        } else if (isListElement) {
             this.trackListElement(indent);
-            this.trackFirstListMapKey(indent, line);
+            if (isEmptyListElement) {
+                this.emptyListElement = this.currentNode; // content in the next lines
+            } else {
+                this.trackFirstListMapKey(indent, line);
+            }
         } else {
             this.track(indent, this.key);
         }
@@ -491,6 +527,21 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
         }
         this.currentList.isList(this.currentList.listSize + 1);
         this.currentNode.setElementIndex(this.currentList.listSize - 1);
+    }
+
+    /**
+     * Track the first line of content of a list element without content in its own line (<code>-</code> or <code>- # comment</code>).
+     * <p>If the content is a map, its first key is the first key of the list element.</p>
+     *
+     * @param element the list element
+     * @param indent the indentation of the content
+     */
+    protected void trackListElementContent(final KeyTree.Node element, final int indent) {
+        this.currentNode = element;
+        this.listElementContent = element;
+        if (this.key != null && this.isMapKey()) {
+            this.firstListMapKey = element.add(indent, this.key);
+        }
     }
 
     /**

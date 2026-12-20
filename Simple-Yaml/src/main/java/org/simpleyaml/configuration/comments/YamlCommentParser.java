@@ -44,6 +44,8 @@ public class YamlCommentParser extends YamlCommentReader {
     protected void processLine() throws IOException {
         if (this.isBlank()) {
             this.appendLine();
+        } else if (this.isEmptyListElement) {
+            this.track(); // - # comment
         } else if (this.isComment()) {
             this.appendCommentLine();
         } else {
@@ -82,7 +84,11 @@ public class YamlCommentParser extends YamlCommentReader {
     protected KeyTree.Node track() throws IOException {
         this.trackSideCommentBelow();
         this.currentNode = super.track();
-        this.trackFirstListMapKeyComment();
+        if (this.listElementContent != null) {
+            this.trackListElementContentComment();
+        } else {
+            this.trackFirstListMapKeyComment();
+        }
         this.trackBlockComment(this.currentNode);
         this.trackSideComment(this.currentNode);
         return this.currentNode;
@@ -126,6 +132,39 @@ public class YamlCommentParser extends YamlCommentReader {
                     this.blockComment = new StringBuilder(comments[0]);
                 }
                 this.setRawComment(this.firstListMapKey, comments[1], CommentType.BLOCK);
+            }
+        }
+    }
+
+    /**
+     * The comments of a list element without content in its line (<code>- # comment</code>) and the comments below it
+     * belong to its content: the first key if the content is a map, or the list element otherwise.
+     * <p>The comment after the <code>-</code> is the side comment of the list element until its content is read.</p>
+     */
+    protected void trackListElementContentComment() {
+        final KeyTree.Node element = this.listElementContent;
+        String comment = null;
+        final String sideComment = this.getRawComment(element, CommentType.SIDE);
+        if (sideComment != null) {
+            // Indent the comment of the - line like the content
+            final String[] lines = StringUtils.splitNewLines(sideComment, 2);
+            comment = StringUtils.indentation(this.indent) + lines[0].trim();
+            if (lines.length > 1) {
+                comment += '\n' + lines[1];
+            }
+            this.setRawComment(element, null, CommentType.SIDE);
+        }
+        if (this.blockComment != null) {
+            comment = comment == null ? this.blockComment.toString() : comment + '\n' + this.blockComment;
+            this.blockComment = null;
+            this.blockCommentStarted = false;
+        }
+        if (comment != null) {
+            if (this.firstListMapKey != null) {
+                this.setRawComment(this.firstListMapKey, comment, CommentType.BLOCK);
+            } else {
+                final String elementComment = this.getRawComment(element, CommentType.BLOCK);
+                this.setRawComment(element, elementComment == null ? comment : elementComment + '\n' + comment, CommentType.BLOCK);
             }
         }
     }

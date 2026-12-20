@@ -97,15 +97,23 @@ public class YamlCommentDumper extends YamlCommentReader {
 
     protected void checkFirstListMapElement(final KeyTree.Node commentNode, final KeyTree.Node readerNode) {
         // First list map element block and side comment can be either the list[0] or first list[0].element node
-        final KeyTree.Node child = commentNode.getFirst();
-        final Integer elementIndex = child.getElementIndex();
-        if (elementIndex == null) {
-            final String childName = child.getName();
-            if (childName != null && childName.equals(readerNode.getName())) {
-                this.firstListMapElement = child;
+        final KeyTree.Node first = commentNode.getFirst();
+        final Integer elementIndex = first.getElementIndex();
+        if (elementIndex != null) {
+            if (elementIndex == 0) {
+                this.firstListMapElement = first; // first element of a nested list
             }
-        } else if (elementIndex == 0) {
-            this.firstListMapElement = child;
+        } else {
+            // First key of the list map element, that may not be the first child if its comment was added later
+            final String name = readerNode.getName();
+            if (name != null) {
+                for (final KeyTree.Node child : commentNode) {
+                    if (child.getElementIndex() == null && name.equals(child.getName())) {
+                        this.firstListMapElement = child;
+                        break;
+                    }
+                }
+            }
         }
     }
 

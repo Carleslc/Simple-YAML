@@ -276,10 +276,13 @@ public class KeyTree implements Iterable<KeyTree.Node> {
             if (this.isList) {
                 if (this.indexByElementIndex != null) {
                     child = this.indexByElementIndex.get(i);
-                    if (child == null && !add) {
+                    if (child == null && this.listSize != null) {
+                        // Elements may be indexed with positive or negative indices
                         if (i < 0) {
-                            child = this.indexByElementIndex.get(this.listSize + i);
-                        } else {
+                            if (this.listSize + i >= 0) {
+                                child = this.indexByElementIndex.get(this.listSize + i);
+                            }
+                        } else if (i < this.listSize) {
                             child = this.indexByElementIndex.get(i - this.listSize);
                         }
                     }

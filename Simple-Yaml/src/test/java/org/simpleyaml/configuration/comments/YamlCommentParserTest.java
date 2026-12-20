@@ -11,6 +11,7 @@ import org.simpleyaml.configuration.file.YamlFile;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.util.Arrays;
 
 final class YamlCommentParserTest {
 
@@ -44,6 +45,83 @@ final class YamlCommentParserTest {
                 yamlFile.saveToString(),
                 new IsEqual<>(content)
         );
+    }
+
+    @Test
+    void parseListElementContentInNextLine() throws IOException {
+        // Formats of https://github.com/Carleslc/Simple-YAML/issues/84
+        final String dashLine = "test:\n" +
+                "  # the list\n" +
+                "  list:\n" +
+                "    # the first element\n" +
+                "    -\n" +
+                "      # comment 0\n" +
+                "      key0: val0\n" +
+                "      # comment 1\n" +
+                "      key1: val1\n";
+        final String dashComment = "test:\n" +
+                "  # the list\n" +
+                "  list:\n" +
+                "    # the first element\n" +
+                "    - # comment 0\n" +
+                "      key0: val0\n" +
+                "      # comment 1\n" +
+                "      key1: val1\n";
+        final String dumped = "test:\n" +
+                "  # the list\n" +
+                "  list:\n" +
+                "    # the first element\n" +
+                "      # comment 0\n" +
+                "    - key0: val0\n" +
+                "      # comment 1\n" +
+                "      key1: val1\n";
+
+        for (final String content : new String[] { dashLine, dashComment }) {
+            final YamlFile yamlFile = new YamlFile();
+            yamlFile.options().useComments(true);
+            yamlFile.loadFromString(content);
+
+            MatcherAssert.assertThat(yamlFile.getMapList("test.list").size(), new IsEqual<>(1));
+            MatcherAssert.assertThat(yamlFile.getString("test.list[0].key0"), new IsEqual<>("val0"));
+            MatcherAssert.assertThat(yamlFile.getString("test.list[0].key1"), new IsEqual<>("val1"));
+
+            MatcherAssert.assertThat(yamlFile.getComment("test.list"), new IsEqual<>("the list"));
+            MatcherAssert.assertThat(yamlFile.getComment("test.list[0]"), new IsEqual<>("the first element"));
+            MatcherAssert.assertThat(yamlFile.getComment("test.list[0]", CommentType.SIDE), new IsNull<>());
+            MatcherAssert.assertThat(yamlFile.getComment("test.list[0].key0"), new IsEqual<>("comment 0"));
+            MatcherAssert.assertThat(yamlFile.getComment("test.list[0].key1"), new IsEqual<>("comment 1"));
+            MatcherAssert.assertThat(yamlFile.getComment("test.list[1]"), new IsNull<>());
+
+            MatcherAssert.assertThat(yamlFile.saveToString(), new IsEqual<>(dumped));
+        }
+    }
+
+    @Test
+    void parseEmptyListElement() throws IOException {
+        final String content = "list:\n" +
+                "  - # null element\n" +
+                "  -\n" +
+                "  # b element\n" +
+                "  - b\n" +
+                "  - # last null element\n";
+
+        final YamlFile yamlFile = new YamlFile();
+        yamlFile.options().useComments(true);
+        yamlFile.loadFromString(content);
+
+        MatcherAssert.assertThat(yamlFile.getList("list"), new IsEqual<>(Arrays.asList(null, null, "b", null)));
+
+        MatcherAssert.assertThat(yamlFile.getComment("list[0]", CommentType.SIDE), new IsEqual<>("null element"));
+        MatcherAssert.assertThat(yamlFile.getComment("list[1]"), new IsNull<>());
+        MatcherAssert.assertThat(yamlFile.getComment("list[2]"), new IsEqual<>("b element"));
+        MatcherAssert.assertThat(yamlFile.getComment("list[-1]", CommentType.SIDE), new IsEqual<>("last null element"));
+
+        MatcherAssert.assertThat(yamlFile.saveToString(), new IsEqual<>("list:\n" +
+                "  - null # null element\n" +
+                "  - null\n" +
+                "  # b element\n" +
+                "  - b\n" +
+                "  - null # last null element\n"));
     }
 
     @Test
