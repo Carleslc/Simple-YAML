@@ -1,2 +1,5 @@
 # Use LF line endings in every platform (tests compare files and outputs with \n)
 * text=auto eol=lf
+
+# Windows scripts need CRLF
+*.cmd text eol=crlf
