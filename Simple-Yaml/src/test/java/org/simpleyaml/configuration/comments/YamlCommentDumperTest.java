@@ -1,5 +1,6 @@
 package org.simpleyaml.configuration.comments;
 
+import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.StringWriter;
@@ -7,16 +8,42 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import org.hamcrest.MatcherAssert;
 import org.hamcrest.core.IsEqual;
 import org.hamcrest.core.IsNull;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.simpleyaml.configuration.file.YamlConfiguration;
 import org.simpleyaml.configuration.file.YamlFile;
 import org.simpleyaml.utils.StringUtils;
 
 class YamlCommentDumperTest {
+
+    @Test
+    void failedWriterStopsTheProducer() throws Exception {
+        final CountDownLatch stopped = new CountDownLatch(1);
+        final IOException failure = new IOException("Cannot write output");
+        final BufferedWriter output = new BufferedWriter(new StringWriter()) {
+            @Override
+            public void write(final String text, final int offset, final int length) throws IOException {
+                throw failure;
+            }
+        };
+        final YamlCommentDumper dumper = new YamlCommentDumper(new YamlCommentMapper(new YamlFile().options()), writer -> {
+            try {
+                for (int i = 0; i < 1000; i++) {
+                    writer.write("key" + i + ": value\n");
+                }
+            } finally {
+                stopped.countDown();
+            }
+        }, output);
+        Assertions.assertSame(failure, Assertions.assertThrows(IOException.class, dumper::dump));
+        Assertions.assertTrue(stopped.await(5, TimeUnit.SECONDS));
+    }
 
     @Test
     void dumpLineBreak() throws IOException {

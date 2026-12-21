@@ -7,9 +7,13 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 class DumperBusTest {
 
@@ -115,6 +119,50 @@ class DumperBusTest {
                 error.getCause().getMessage(),
                 new IsEqual<>("Source error")
         );
+    }
+
+    @Test
+    void interruptedProducerReportsFailureEvenWithFullQueue() {
+        Assertions.assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+            final CountDownLatch interrupted = new CountDownLatch(1);
+            final DumperBus bus = new DumperBus(writer -> {
+                writer.write("first\n");
+                Thread.currentThread().interrupt();
+                interrupted.countDown();
+                writer.write("second\n");
+            }, 1);
+            bus.dump();
+            interrupted.await();
+            Assertions.assertEquals("first", bus.await());
+            final IOException failure = Assertions.assertThrows(IOException.class, bus::await);
+            Assertions.assertInstanceOf(InterruptedIOException.class, failure.getCause());
+            Assertions.assertNull(bus.await());
+        });
+    }
+
+    @Test
+    void interruptedConsumerCancelsProducer() throws Exception {
+        final CountDownLatch started = new CountDownLatch(1);
+        final CountDownLatch stopped = new CountDownLatch(1);
+        final DumperBus bus = new DumperBus(writer -> {
+            try {
+                writer.write("first\n");
+                started.countDown();
+                writer.write("second\n");
+            } finally {
+                stopped.countDown();
+            }
+        }, 1);
+        bus.dump();
+        Assertions.assertTrue(started.await(5, TimeUnit.SECONDS));
+        Thread.currentThread().interrupt();
+        try {
+            Assertions.assertThrows(InterruptedIOException.class, bus::await);
+            Assertions.assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted();
+        }
+        Assertions.assertTrue(stopped.await(5, TimeUnit.SECONDS));
     }
 
     private static void sleep(final long millis) {

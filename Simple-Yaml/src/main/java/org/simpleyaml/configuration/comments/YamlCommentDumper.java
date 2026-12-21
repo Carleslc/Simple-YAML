@@ -52,12 +52,13 @@ public class YamlCommentDumper extends YamlCommentReader {
      * @throws IOException if any problem arise while reading or writing
      */
     public void dump() throws IOException {
-        this.bus.dump();
-
-        while (this.lineAhead || this.nextLine()) {
-            this.lineAhead = false;
-            this.processLine();
-            this.writer.write('\n');
+        try (DumperBus source = this.bus) {
+            source.dump();
+            while (this.lineAhead || this.nextLine()) {
+                this.lineAhead = false;
+                this.processLine();
+                this.writer.write('\n');
+            }
         }
 
         // Append end of file (footer) comment (null path), if found
