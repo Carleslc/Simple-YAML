@@ -5,6 +5,12 @@ install: true
 script:
   # Build like JitPack, with the Maven wrapper, and run the tests
   - ./mvnw -B -ntp install
+  # Velocity can load an older SnakeYAML first (#67, #68). Check the packaged JAR after shading.
+  - |
+    library=$(find Simple-Yaml/target -maxdepth 1 -name 'Simple-Yaml-*.jar' ! -name '*-javadoc.jar' ! -name '*-sources.jar')
+    entries=$(jar tf "$library")
+    echo "$entries" | grep -Fx 'org/simpleyaml/configuration/implementation/snakeyaml/lib/DumperOptions.class' &&
+      ! echo "$entries" | grep -q '^org/yaml/snakeyaml/.*\.class$'
   # Check that the library is compiled for Java 8
   - |
     versions=$(find Simple-Configuration/target/classes Simple-Yaml/target/classes -name '*.class' -exec javap -v {} + | grep 'major version' | sort -u)

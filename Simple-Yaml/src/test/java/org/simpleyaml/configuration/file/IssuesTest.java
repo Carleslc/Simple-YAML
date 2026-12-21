@@ -12,6 +12,7 @@ import org.simpleyaml.configuration.comments.format.YamlCommentFormatter;
 import org.simpleyaml.configuration.comments.format.YamlCommentFormatterConfiguration;
 import org.simpleyaml.configuration.implementation.SimpleYamlImplementation;
 import org.simpleyaml.configuration.implementation.api.QuoteStyle;
+import org.simpleyaml.configuration.implementation.api.QuoteValue;
 import org.simpleyaml.utils.StringUtils;
 import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.LoaderOptions;
@@ -26,7 +27,7 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Cases reported in the issues fixed in 1.8.5 and 1.8.6, with the code of the reporters when there is one.
+ * Regression cases from the 1.8 series, using the reporters' examples where possible.
  */
 class IssuesTest {
 
@@ -45,6 +46,107 @@ class IssuesTest {
 
     private static String read(final File file) throws IOException {
         return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void issue42HashInValueAndSideComment() throws IOException {
+        String content = "test-comment: 'value' # comment\n" +
+                "test-comment1: 'test# value2' # comment\n" +
+                "test-comment2: \"test # value3\" # comment #2\n";
+
+        for (int round = 0; round < 3; round++) {
+            final YamlFile file = load(content);
+            assertEquals("comment", file.getComment("test-comment", CommentType.SIDE));
+            assertEquals("test# value2", file.getString("test-comment1"));
+            assertEquals("comment", file.getComment("test-comment1", CommentType.SIDE));
+            assertEquals("test # value3", file.getString("test-comment2"));
+            assertEquals("comment #2", file.getComment("test-comment2", CommentType.SIDE));
+            content = file.saveToString();
+        }
+    }
+
+    @Test
+    void issue50QuoteStringsAndListsWithoutQuotingKeys() throws IOException {
+        final YamlFile file = new YamlFile();
+        file.options().quoteStyleDefaults().setQuoteStyle(String.class, QuoteStyle.DOUBLE);
+        file.options().quoteStyleDefaults().setQuoteStyle(List.class, QuoteStyle.DOUBLE);
+        file.set("language", "EN");
+        file.set("string-list", Arrays.asList("Hello", "World"));
+        file.set("override", "text", QuoteStyle.SINGLE);
+        file.set("update-notification", true);
+
+        assertEquals("language: \"EN\"\nstring-list:\n  - \"Hello\"\n  - \"World\"\n" +
+                "override: 'text'\nupdate-notification: true\n", file.saveToString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void issues53And60HeaderDoesNotBecomeFirstKeyComment(final boolean withComment) throws IOException {
+        final String header = "######################\n##  HEADER COMMENT  ##\n######################";
+        final String content = header + "\n\n" + (withComment ? "# check update\n" : "") + "check_update: true\n";
+        String saved = content;
+        for (int round = 0; round < 2; round++) {
+            final YamlFile file = load(saved);
+            assertEquals(header, file.getHeader());
+            assertEquals(withComment ? "check update" : null, file.getComment("check_update"));
+            saved = file.saveToString();
+            assertEquals(content, saved);
+        }
+    }
+
+    @Test
+    void issue56IndentEveryLineOfNestedComment() throws IOException {
+        final YamlFile file = new YamlFile();
+        final String comment = "Synchronize config.yml\nThis overrides the storage setting";
+        file.path("sync").comment("File synchronization")
+                .path("sync-config").set(true).comment(comment, YamlCommentFormat.BLANK_LINE);
+
+        final String saved = file.saveToString();
+        assertTrue(saved.endsWith("\n  # Synchronize config.yml\n" +
+                "  # This overrides the storage setting\n  sync-config: true\n"), saved);
+        assertEquals(comment, load(saved).getComment("sync.sync-config"));
+    }
+
+    @Test
+    void issue63NumericStringsAndMultilineListElement() throws IOException {
+        final List<String> values = Arrays.asList("749", "1912", "11180 snowballs 25/1\n7 each, 942 candy block", "890");
+        final YamlFile file = new YamlFile();
+        file.set("months.1", values);
+
+        final YamlFile saved = load(file.saveToString());
+        assertEquals(values, saved.getList("months.1"));
+        assertEquals(values, load(saved.saveToString()).getList("months.1"));
+    }
+
+    @Test
+    void issue64SaveOnlyDefaultsAfterCreateOrLoad() throws IOException {
+        final File target = this.dir.resolve("defaults.yml").toFile();
+        final YamlFile file = new YamlFile(target);
+        file.createOrLoad();
+        file.addDefault("default", "test");
+        file.save();
+
+        final String saved = read(target);
+        assertEquals("default: test\n", saved);
+        assertEquals("test", load(saved).getString("default"));
+    }
+
+    @Test
+    void issue65QuotedDefault() throws IOException {
+        final YamlFile file = new YamlFile();
+        file.addDefault("default", new QuoteValue<>("test", QuoteStyle.DOUBLE));
+        assertEquals("default: \"test\"\n", file.saveToString());
+    }
+
+    @Test
+    void issue75NestedDefaultsPreserveConfiguredValues() throws IOException {
+        final YamlFile file = load("Database:\n  Type: Postgres\n");
+        file.addDefault("Database.Type", "H2");
+        file.addDefault("Database.Address", "127.0.0.1");
+
+        final YamlFile saved = load(file.saveToString());
+        assertEquals("Postgres", saved.getString("Database.Type"));
+        assertEquals("127.0.0.1", saved.getString("Database.Address"));
     }
 
     // ------------------------------------------------------------------------------------------------ #78
@@ -98,6 +200,20 @@ class IssuesTest {
             readBack.load();
             assertEquals(WEB_LORE, readBack.getStringList("WebLore"), "round " + round);
         }
+    }
+
+    @Test
+    void issue78WrappedQuotedListInSectionDefaults() throws IOException {
+        // A trailing space forces SnakeYAML to quote the element even when it wraps.
+        final List<String> lore = Arrays.asList(WEB_LORE.get(0) + " ", WEB_LORE.get(1));
+        final YamlFile file = new YamlFile();
+        file.createSection("rank1").addDefault("WebLore", lore);
+        file.setComment("rank1.WebLore", "WebLore");
+
+        final YamlFile saved = load(file.saveToString());
+        assertEquals(lore, saved.getStringList("rank1.WebLore"));
+        assertEquals("WebLore", saved.getComment("rank1.WebLore"));
+        assertEquals(lore, load(saved.saveToString()).getStringList("rank1.WebLore"));
     }
 
     @Test
