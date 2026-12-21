@@ -6,6 +6,9 @@ import org.hamcrest.core.IsNot;
 import org.hamcrest.core.IsNull;
 import org.hamcrest.core.IsSame;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.simpleyaml.configuration.MemoryConfiguration;
 import org.llorllale.cactoos.matchers.IsTrue;
 import org.simpleyaml.configuration.comments.CommentType;
 import org.simpleyaml.configuration.comments.KeyTree;
@@ -1671,6 +1674,71 @@ class YamlFileTest {
                 root.saveToString(),
                 new IsEqual<>("a: 1\nb: 20\n")
         );
+    }
+
+    @Test
+    void invalidIntermediateIndexDoesNotCreateSections() {
+        final YamlFile file = new YamlFile();
+        file.set("list", Arrays.asList(1, 2));
+        file.set("list[99999999999999].name", 4);
+        file.set("list[-3].name", 4);
+        file.set("missing.path[99999999999999][0].name", 4);
+        file.set("missing.path[0].name", 4);
+        MatcherAssert.assertThat(file.getValues(true), new IsEqual<>(Collections.singletonMap("list", Arrays.asList(1, 2))));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void indexedWritesIsolateNestedDefaults(final boolean copyDefaults) {
+        final MemoryConfiguration defaults = new MemoryConfiguration();
+        defaults.set("def.section.x", 1);
+        defaults.set("def.section.y", 2);
+        defaults.set("def.matrix", Arrays.asList(Arrays.asList(1, 2), Arrays.asList(3, 4)));
+        defaults.set("items", Collections.singletonList(Collections.singletonMap("x", 1)));
+        defaults.set("map", Collections.singletonMap("list", Collections.singletonList(1)));
+        final MemoryConfiguration first = new MemoryConfiguration(defaults);
+        final MemoryConfiguration second = new MemoryConfiguration(defaults);
+        first.options().copyDefaults(copyDefaults);
+        first.set("def.matrix[0][9]", 10);
+        first.set("items[1].x", 10);
+        MatcherAssert.assertThat(first.isEmpty(), new IsTrue());
+
+        first.set("def.section[-1]", 20);
+        MatcherAssert.assertThat(first.get("def.section.y"), new IsEqual<>(20));
+        MatcherAssert.assertThat(second.get("def.section.y"), new IsEqual<>(2));
+        first.set("def.matrix[0][1]", 42);
+        first.set("def.matrix[1][-1]", 5);
+        first.set("items[-1].x", 2);
+        first.set("map.list[0]", 3);
+        MatcherAssert.assertThat(first.get("def.matrix"), new IsEqual<>(Arrays.asList(Arrays.asList(1, 42), Arrays.asList(3, 4, 5))));
+        MatcherAssert.assertThat(first.get("items[0].x"), new IsEqual<>(2));
+        MatcherAssert.assertThat(first.get("map.list[0]"), new IsEqual<>(3));
+        MatcherAssert.assertThat(second.get("def.matrix"), new IsEqual<>(Arrays.asList(Arrays.asList(1, 2), Arrays.asList(3, 4))));
+        MatcherAssert.assertThat(second.get("items[0].x"), new IsEqual<>(1));
+        MatcherAssert.assertThat(second.get("map.list[0]"), new IsEqual<>(1));
+    }
+
+    @Test
+    void indexedWriteUsesUnwrappedList() {
+        final YamlFile file = new YamlFile();
+        file.set("list", Arrays.asList("a", "b"), QuoteStyle.SINGLE);
+        file.set("list[1]", "c");
+        MatcherAssert.assertThat(file.get("list"), new IsEqual<>(Arrays.asList("a", "c")));
+    }
+
+    @Test
+    void sectionIndexFollowsVisibleKeyOrder() {
+        final YamlFile file = new YamlFile();
+        file.addDefault("sec.x", 1);
+        file.addDefault("sec.y", 2);
+        file.set("sec[1]", 20);
+        file.set("sec[0]", 10);
+        MatcherAssert.assertThat(file.get("sec.x"), new IsEqual<>(10));
+        MatcherAssert.assertThat(file.get("sec.y"), new IsEqual<>(20));
+        file.options().copyDefaults(false);
+        file.set("sec[0]", 30);
+        MatcherAssert.assertThat(file.get("sec[0]"), new IsEqual<>(30));
+        MatcherAssert.assertThat(file.get("sec.y"), new IsEqual<>(30));
     }
 
     @Test

@@ -269,6 +269,10 @@ public class MemorySection implements ConfigurationSection {
             throw new IllegalStateException("Cannot use section without a root");
         }
 
+        if (path.indexOf('[') >= 0 && IndexedPath.set(this, path, value)) {
+            return;
+        }
+
         final char separator = root.options().pathSeparator();
         // i1 is the leading (higher) index
         // i2 is the trailing (lower) index
@@ -290,7 +294,7 @@ public class MemorySection implements ConfigurationSection {
 
         final String key = path.substring(i2);
 
-        this.setObject(section, key, value);
+        this.setObjectRaw(section, key, value);
     }
 
     @Override
@@ -365,144 +369,30 @@ public class MemorySection implements ConfigurationSection {
         return def;
     }
 
-    @SuppressWarnings("unchecked")
-    private <K, V> void setObject(final Object section, final K node, final V value) {
-        Matcher listIndex = StringUtils.LIST_INDEX.matcher((CharSequence) node);
-
-        if (!listIndex.matches()) {
-            // Not indexed
-            this.setObjectRaw(section, node, value);
-        } else {
-            // Indexed
-            final String iterableNode = listIndex.group(1);
-
-            // Container of the indexed element, or the section itself if there is no iterable node (e.g. "[0]")
-            final Object container = iterableNode != null && !iterableNode.isEmpty()
-                    ? find(section, iterableNode)
-                    : section;
-
-            // The container is only in the defaults: it must be copied to this configuration before modifying it
-            final boolean fromDefaults = container != null && container != section && section instanceof ConfigurationSection
-                    && ((ConfigurationSection) section).get(iterableNode, null) == null;
-
-            Object it = container;
-
-            if (it instanceof MemorySection) {
-                it = ((MemorySection) it).map;
-            } else if (it instanceof ConfigurationSection) {
-                it = ((ConfigurationSection) it).getValues(false);
-            }
-
-            final Integer parsedIndex = StringUtils.parseListIndex(listIndex.group(2));
-
-            if (it != null && parsedIndex != null) {
-                int index = parsedIndex;
-
-                if (it instanceof Map) {
-                    int len = ((Map<K, V>) it).size();
-                    index = asListIndex(index, len);
-                    if (index >= 0 && index < len) {
-                        K key = null;
-                        Iterator<K> iterator = ((Map<K, V>) it).keySet().iterator();
-                        int j = -1;
-                        while (iterator.hasNext() && ++j <= index) {
-                            key = iterator.next();
-                        }
-                        final Object target = fromDefaults
-                                ? copyFromDefaults((ConfigurationSection) section, iterableNode, container)
-                                : container;
-                        if (target instanceof MemorySection) {
-                            // set the exact key, without parsing it as a path
-                            ((MemorySection) target).setObjectRaw(target, key, value);
-                        } else {
-                            this.setObjectRaw(target, key, value);
-                        }
-                    }
-                } else if (it instanceof List) {
-                    List<V> list = (List<V>) it;
-                    final int len = list.size();
-                    final boolean removeLast = value == null && index == -1 && len > 0;
-                    final boolean add = value != null && (index == -1 || index == len);
-                    index = asListIndex(index, len);
-
-                    if (removeLast || add || (index >= 0 && index < len)) {
-                        if (fromDefaults) {
-                            list = (List<V>) copyFromDefaults((ConfigurationSection) section, iterableNode, list);
-                        }
-                        if (removeLast) {
-                            list.remove(len - 1);
-                        } else if (add) {
-                            list.add(value);
-                        } else if (value == null) {
-                            list.remove(index);
-                        } else {
-                            list.set(index, value);
-                        }
-                    }
-                } else if (it instanceof Collection && value != null) {
-                    Collection<V> collection = (Collection<V>) it;
-                    final int len = collection.size();
-
-                    if (index == -1 || index == 0 || index == len) {
-                        if (fromDefaults) {
-                            collection = (Collection<V>) copyFromDefaults((ConfigurationSection) section, iterableNode, collection);
-                        }
-                        collection.add(value);
-                    }
-                }
-            }
-        }
-    }
-
-    /**
-     * Copies a container found only in the defaults to the provided section,
-     * so it can be modified without modifying the defaults.
-     *
-     * @param section the parent section of the container
-     * @param node the key of the container in the section
-     * @param container the container from the defaults
-     * @return the copy of the container in the section
-     */
-    private static Object copyFromDefaults(final ConfigurationSection section, final String node, final Object container) {
-        if (container instanceof ConfigurationSection) {
-            return section.createSection(node);
-        }
-
-        final Object copy;
-
-        if (container instanceof Map) {
-            copy = new LinkedHashMap<>((Map<?, ?>) container);
-        } else if (container instanceof List) {
-            copy = new ArrayList<>((List<?>) container);
-        } else if (container instanceof Set) {
-            copy = new LinkedHashSet<>((Set<?>) container);
-        } else if (container instanceof Collection) {
-            copy = new ArrayList<>((Collection<?>) container);
-        } else {
-            return container;
-        }
-
-        section.set(node, copy);
-
-        return copy;
-    }
-
-    @SuppressWarnings("unchecked")
-    private <K, V> void setObjectRaw(Object section, final K key, final V value) {
+    private void setObjectRaw(Object section, final String key, final Object value) {
         if (key != null) {
             if (section == this) {
                 section = this.map;
             }
             if (section instanceof ConfigurationSection) {
-                ((ConfigurationSection) section).set(String.valueOf(key), value);
+                ((ConfigurationSection) section).set(key, value);
             } else if (section instanceof Map) {
-                if (value == null) {
-                    ((Map<K, V>) section).remove(key);
-                } else {
-                    ((Map<K, V>) section).put(key, value);
-                }
+                put((Map<?, ?>) section, key, value);
             }
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    static boolean put(final Map<?, ?> map, final Object key, final Object value) {
+        if (value == null) {
+            if (!map.containsKey(key)) {
+                return false;
+            }
+            map.remove(key);
+        } else {
+            ((Map<Object, Object>) map).put(key, value);
+        }
+        return true;
     }
 
     private Object getSection(final Object parent, final String node) {
@@ -577,7 +467,7 @@ public class MemorySection implements ConfigurationSection {
         return getIndexed(getIterable(section, iterableNode), index);
     }
 
-    private static Object getIndexed(final Iterable<?> iterable, int index) {
+    static Object getIndexed(final Iterable<?> iterable, int index) {
         if (iterable == null) {
             return null;
         }
@@ -645,7 +535,7 @@ public class MemorySection implements ConfigurationSection {
         return value;
     }
 
-    private static int asListIndex(int i, int size) {
+    static int asListIndex(int i, int size) {
         if (i < 0) {
             return size + i; // convert negative to positive indexing
         }
