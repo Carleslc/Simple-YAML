@@ -46,6 +46,20 @@ class YamlCommentDumperTest {
     }
 
     @Test
+    void consecutiveBlockValuesWithSideComments() throws IOException {
+        final YamlFile file = new YamlFile();
+        final StringBuilder expected = new StringBuilder();
+        for (final String key : Arrays.asList("one", "two", "three")) {
+            file.set(key, "a\nb");
+            file.setComment(key, "side " + key + "\nbelow " + key, CommentType.SIDE);
+            expected.append(key).append(": |- # side ").append(key).append("\n  a\n  b\n# below ").append(key).append('\n');
+        }
+        final String saved = file.saveToString();
+        Assertions.assertEquals(expected.toString(), saved);
+        Assertions.assertEquals(saved, YamlFile.loadConfigurationFromString(saved, true).saveToString());
+    }
+
+    @Test
     void dumpLineBreak() throws IOException {
         final YamlFile yamlFile = new YamlFile();
         yamlFile.options().useComments(true);

@@ -8,7 +8,6 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.Reader;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -168,24 +167,18 @@ public class YamlCommentParser extends YamlCommentReader {
         if (this.blockComment == null) {
             return;
         }
-        final List<KeyTree.Node> nodes = new ArrayList<>();
-        final List<Integer> columns = new ArrayList<>();
-        for (int i = 1; i < this.lineElements.size(); i++) {
-            nodes.add(this.lineElements.get(i));
-            columns.add(this.lineElementColumns.get(i));
-        }
-        if (this.firstListMapKey != null) {
-            nodes.add(this.firstListMapKey);
-            columns.add(this.firstListMapKey.getIndentation());
-        }
-        if (nodes.isEmpty()) {
+        final int count = this.lineElements.size();
+        if (count == 1 && this.firstListMapKey == null) {
             return;
         }
+        final List<Integer> columns = new ArrayList<>(this.lineElementColumns.subList(1, count));
+        if (this.firstListMapKey != null) {
+            columns.add(this.firstListMapKey.getIndentation());
+        }
         final String[] comments = splitListElementComment(this.blockComment.toString(), columns);
-        for (int i = 0; i < nodes.size(); i++) {
-            if (comments[i + 1] != null) {
-                this.setRawComment(nodes.get(i), comments[i + 1], CommentType.BLOCK);
-            }
+        this.setInnerListComments(this.lineElements, comments);
+        if (this.firstListMapKey != null && comments[count] != null) {
+            this.setRawComment(this.firstListMapKey, comments[count], CommentType.BLOCK);
         }
         if (comments[0] == null) {
             this.blockComment = null;
@@ -215,15 +208,19 @@ public class YamlCommentParser extends YamlCommentReader {
         if (outerComment != null) {
             this.setRawComment(elements.get(0), outerComment, CommentType.BLOCK);
         }
+        this.setInnerListComments(elements, comments);
+        this.explicitLineElementColumns = null; // the comments above the line have been split
+        final String keyComment = comments[elements.size()];
+        this.blockComment = keyComment != null ? new StringBuilder(keyComment) : null;
+        this.blockCommentStarted = keyComment != null;
+    }
+
+    private void setInnerListComments(final List<KeyTree.Node> elements, final String[] comments) {
         for (int i = 1; i < elements.size(); i++) {
             if (comments[i] != null) {
                 this.setRawComment(elements.get(i), comments[i], CommentType.BLOCK);
             }
         }
-        this.explicitLineElementColumns = null; // the comments above the line have been split
-        final String keyComment = comments[elements.size()];
-        this.blockComment = keyComment != null ? new StringBuilder(keyComment) : null;
-        this.blockCommentStarted = keyComment != null;
     }
 
     /**
@@ -262,7 +259,7 @@ public class YamlCommentParser extends YamlCommentReader {
                 this.setRawComment(this.firstListMapKey, comment, CommentType.BLOCK);
             } else {
                 // The content is the value of the list element: its comment is written above the - line
-                comment = YamlCommentDumper.indentComment(comment, element.getIndentation() - this.indent);
+                comment = CommentLines.indentComment(comment, element.getIndentation() - this.indent);
                 final String elementComment = this.getRawComment(element, CommentType.BLOCK);
                 this.setRawComment(element, elementComment == null ? comment : elementComment + '\n' + comment, CommentType.BLOCK);
             }
@@ -277,36 +274,7 @@ public class YamlCommentParser extends YamlCommentReader {
      * @return the comment of the outermost list element followed by the comment of each inner node, null if empty
      */
     protected static String[] splitListElementComment(final String blockComment, final List<Integer> columns) {
-        final String[] lines = blockComment.split("\n", -1);
-        final String[] comments = new String[columns.size() + 1];
-        int end = lines.length;
-        for (int c = columns.size() - 1; c >= 0 && end > 0; c--) {
-            final int column = columns.get(c);
-            int start = end;
-            boolean hasComment = false;
-            for (int i = end - 1; i >= 0; i--) {
-                final String line = lines[i];
-                final int lineIndent = leadingSpaces(line);
-                if (lineIndent == line.length()) {
-                    start = i; // blank lines between the comment lines
-                } else if (line.charAt(lineIndent) == '#' && lineIndent >= column) {
-                    start = i;
-                    hasComment = true;
-                } else {
-                    break;
-                }
-            }
-            if (hasComment) {
-                // Leading blank lines belong to the outer comment
-                while (leadingSpaces(lines[start]) == lines[start].length()) {
-                    start++;
-                }
-                comments[c + 1] = String.join("\n", Arrays.copyOfRange(lines, start, end));
-                end = start;
-            }
-        }
-        comments[0] = end == 0 ? null : String.join("\n", Arrays.copyOfRange(lines, 0, end));
-        return comments;
+        return CommentLines.splitListElementComment(blockComment, columns);
     }
 
     protected void trackBlockCommentExplicit(final KeyTree.Node node) {
@@ -372,10 +340,7 @@ public class YamlCommentParser extends YamlCommentReader {
     }
 
     protected void setSideComment(final KeyTree.Node node, String sideComment) {
-        if (sideComment != null && !sideComment.isEmpty() && !isSpace(sideComment.charAt(0))) {
-            sideComment = " " + sideComment;
-        }
-        this.setRawComment(node, sideComment, CommentType.SIDE);
+        this.setRawComment(node, sideComment == null ? null : CommentLines.separated(sideComment), CommentType.SIDE);
     }
 
     protected void trackSideCommentBelow() {
