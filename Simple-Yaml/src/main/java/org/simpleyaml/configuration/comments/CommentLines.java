@@ -5,8 +5,8 @@ import org.simpleyaml.utils.StringUtils;
 import java.util.Arrays;
 import java.util.List;
 
-import static org.simpleyaml.configuration.comments.YamlCommentReader.isSpace;
-import static org.simpleyaml.configuration.comments.YamlCommentReader.leadingSpaces;
+import static org.simpleyaml.configuration.comments.YamlLine.isSpace;
+import static org.simpleyaml.configuration.comments.YamlLine.leadingSpaces;
 
 /** Layout rules shared by the reader and writer, independent of their current line. */
 final class CommentLines {

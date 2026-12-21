@@ -215,6 +215,24 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
         } else {
             this.currentLine = this.splitNestedExplicitValue(this.readLine());
         }
+        this.resetLine();
+        if (this.currentLine == null) {
+            this.indent = 0;
+            this.trim = null;
+            this.stage = ReaderStage.END_OF_FILE;
+            this.endExplicitNotation();
+            return false;
+        }
+        this.stage = ReaderStage.NEW_LINE;
+        if (!this.checkPlainContinuation()) {
+            this.readLinePrefix();
+        }
+        return true;
+    }
+
+    // Only the cursor and indicators belong to one physical line. An open scalar,
+    // a list or an explicit key can span several calls to nextLine().
+    private void resetLine() {
         this.position = -1;
         this.currentChar = '\0';
         this.isListElement = false;
@@ -225,32 +243,25 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
         this.explicitValueLine = false;
         this.explicitValueNode = null;
         this.specialIndent = false;
-        if (this.currentLine != null) {
-            this.stage = ReaderStage.NEW_LINE;
-            if (this.checkPlainContinuation()) {
-                return true;
-            }
-            boolean literal = this.isLiteral;
-            int indent = this.readIndent();
-            this.trim = this.currentLine.substring(indent).trim();
-            this.checkSpecialLines(literal, indent);
-            if (this.quoteNotation == ReadingQuoteStyle.LITERAL && this.isExplicit() && this.explicitNotation.isKey()) {
-                this.explicitNotation.appendBlockLine(this.currentLine);
-            }
-            if (this.explicitValueLine && !this.isListElement) {
-                this.skipNodeProperties();
-            }
-            this.readNestedListElements();
-            this.isEmptyListElement = this.isListElement && !this.isExplicit() && !this.isLiteral
-                    && this.quoteNotation == ReadingQuoteStyle.NONE && EMPTY_LIST_ELEMENT.matcher(this.trim).matches();
-            return true;
-        } else {
-            this.indent = 0;
-            this.trim = null;
-            this.stage = ReaderStage.END_OF_FILE;
-            this.endExplicitNotation();
-            return false;
+    }
+
+    private void readLinePrefix() throws IOException {
+        final boolean wasLiteral = this.isLiteral;
+        final int indent = this.readIndent();
+        this.trim = this.currentLine.substring(indent).trim();
+        this.checkSpecialLines(wasLiteral, indent);
+        if (this.quoteNotation == ReadingQuoteStyle.LITERAL && this.isExplicit() && this.explicitNotation.isKey()) {
+            this.explicitNotation.appendBlockLine(this.currentLine);
         }
+        if (this.explicitValueLine && !this.isListElement) {
+            this.skipNodeProperties();
+        }
+        this.readNestedListElements();
+        this.isEmptyListElement = !this.isExplicit() && this.emptyListIndicator(this.trim);
+    }
+
+    private boolean emptyListIndicator(final String content) {
+        return this.isListElement && !this.isLiteral && !this.isInQuote() && EMPTY_LIST_ELEMENT.matcher(content).matches();
     }
 
     /**
@@ -305,7 +316,7 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
     }
 
     public static boolean isSpace(char c) {
-        return c == ' ' || c == '\t';
+        return YamlLine.isSpace(c);
     }
 
     protected boolean isComment() {
@@ -365,24 +376,7 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
      * @return true if the block scalar has the keep chomping indicator
      */
     protected static boolean isLiteralKeep(final String line, final int position) {
-        for (int i = position + 1; i < line.length() && i <= position + 2; i++) {
-            final char c = line.charAt(i);
-            if (c == '+') {
-                return true;
-            }
-            if (c != '-' && (c < '1' || c > '9')) {
-                break;
-            }
-        }
-        return false;
-    }
-
-    private static int blockIndentIndicator(final String line, final int position) {
-        int i = position + 1;
-        if (i < line.length() && (line.charAt(i) == '+' || line.charAt(i) == '-')) {
-            i++;
-        }
-        return i < line.length() && line.charAt(i) >= '1' && line.charAt(i) <= '9' ? line.charAt(i) - '0' : 0;
+        return YamlLine.isLiteralKeep(line, position);
     }
 
     protected boolean isLiteralChar() {
@@ -391,73 +385,72 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
 
     protected void checkSpecialLines(final boolean wasLiteral, final int indent) throws IOException {
         if (wasLiteral && this.isLiteral) {
-            final int relativeIndent = indent - this.contentIndent;
-            if (this.trim.isEmpty() || relativeIndent >= Math.max(1, this.blockIndent)) {
-                this.quoteNotation = ReadingQuoteStyle.LITERAL;
-                if (this.blockIndent == 0 && !this.trim.isEmpty()) {
-                    this.blockIndent = relativeIndent;
-                }
-            } else {
-                // Even the first line can be outside the block (an empty scalar).
-                if (relativeIndent > 0 && this.trim.startsWith("#")) {
-                    // Align the comment with the header so a smaller output indent cannot turn it into data.
-                    this.currentLine = this.currentLine.substring(relativeIndent);
-                    this.position -= relativeIndent;
-                }
-                this.quoteNotation = ReadingQuoteStyle.NONE;
-                this.isLiteral = false;
-                this.indent = indent;
-                this.contentIndent = indent;
-                this.checkSpecialChars();
-            }
+            this.continueBlockScalar(indent);
         } else {
-            this.indent = indent;
-            this.contentIndent = indent;
+            this.indent = this.contentIndent = indent;
         }
         if (this.beginExplicit) {
-            this.beginExplicit = false;
-            this.endExplicitNotation();
-            if (this.explicitInListElement) {
-                // The content of the explicit key (- ? |) is indented deeper than the ?
-                this.contentIndent = this.explicitColumn;
+            this.startExplicitKey(indent);
+        } else if (this.isExplicit() && !this.isBlank() && indent <= this.explicitNotation.getIndentation()) {
+            final char first = this.trim.charAt(0);
+            // A comment between the key and its value is part of the explicit notation.
+            if (first != ReadingExplicitStyle.VALUE && !(first == '#' && this.explicitNotation.isKey())) {
+                this.endExplicitNotation();
             }
-            this.explicitLineElements = null;
-            this.explicitLineElementColumns = null;
-            this.explicitNotation = new ReadingExplicitStyle(this.explicitInListElement ? this.explicitColumn : indent);
-        } else if (this.isExplicit() && !this.isBlank() && indent <= this.explicitNotation.getIndentation()
-                && this.trim.charAt(0) != ReadingExplicitStyle.VALUE && !(this.trim.charAt(0) == '#' && this.explicitNotation.isKey())) {
-            // A comment line between the explicit key and its value does not end the explicit notation
-            this.endExplicitNotation();
         }
     }
 
-    /**
-     * Read the nested list elements of a list element line in compact notation (<code>- - value</code>).
-     */
+    private void continueBlockScalar(final int indent) {
+        final int relativeIndent = indent - this.contentIndent;
+        if (this.isBlank() || relativeIndent >= Math.max(1, this.blockIndent)) {
+            this.quoteNotation = ReadingQuoteStyle.LITERAL;
+            if (this.blockIndent == 0 && !this.isBlank()) {
+                this.blockIndent = relativeIndent;
+            }
+            return;
+        }
+
+        // Even the first line can be outside the block (an empty scalar).
+        if (relativeIndent > 0 && this.trim.startsWith("#")) {
+            // Align with the header so a smaller output indent cannot turn the comment into data.
+            this.currentLine = this.currentLine.substring(relativeIndent);
+            this.position -= relativeIndent;
+        }
+        this.quoteNotation = ReadingQuoteStyle.NONE;
+        this.isLiteral = false;
+        this.indent = this.contentIndent = indent;
+        this.checkSpecialChars();
+    }
+
+    private void startExplicitKey(final int indent) throws IOException {
+        this.beginExplicit = false;
+        this.endExplicitNotation();
+        this.explicitLineElements = null;
+        this.explicitLineElementColumns = null;
+        this.contentIndent = this.explicitInListElement ? this.explicitColumn : indent;
+        this.explicitNotation = new ReadingExplicitStyle(this.contentIndent);
+    }
+
+    /** Read successive list indicators and an optional explicit key, as in <code>- - ? key</code>. */
     protected void readNestedListElements() throws IOException {
-        if (this.isListElement && this.quoteNotation == ReadingQuoteStyle.NONE) {
-            // A - within quotes is not a nested list element (- '- value')
-            while (this.hasChar() && !this.isInQuote() && this.currentChar == '-' && (!this.hasNext() || this.nextIsSpace())) {
-                if (this.nestedListColumns == null) {
-                    this.nestedListColumns = new ArrayList<>();
-                }
-                this.nestedListColumns.add(this.position);
+        if (!this.isListElement) {
+            return;
+        }
+        while (this.hasChar() && !this.isInQuote() && this.currentChar == '-' && (!this.hasNext() || this.nextIsSpace())) {
+            if (this.nestedListColumns == null) {
+                this.nestedListColumns = new ArrayList<>();
+            }
+            this.nestedListColumns.add(this.position);
+            if (!this.nextChar()) {
+                return;
+            }
+            this.readIndent(false);
+            if (this.hasChar() && !this.isInQuote() && !this.isExplicit()
+                    && this.currentChar == ReadingExplicitStyle.KEY && this.isExplicitChar()) {
+                this.explicitInListElement = true;
+                this.startExplicitKey(this.explicitColumn);
                 if (this.nextChar()) {
-                    this.readIndent(false); // spaces after -
-                    if (this.hasChar() && !this.isInQuote() && this.currentChar == ReadingExplicitStyle.KEY && (!this.hasNext() || this.nextIsSpace())
-                            && !this.isExplicit() && this.isExplicitChar()) {
-                        // Explicit key as the first key of a nested list map element (- - ? key)
-                        this.explicitInListElement = true;
-                        this.beginExplicit = false;
-                        this.endExplicitNotation();
-                        this.contentIndent = this.explicitColumn; // the content of the explicit key is indented deeper than the ?
-                        this.explicitLineElements = null;
-                        this.explicitLineElementColumns = null;
-                        this.explicitNotation = new ReadingExplicitStyle(this.explicitColumn);
-                        if (this.nextChar()) {
-                            this.readIndent(false);
-                        }
-                    }
+                    this.readIndent(false);
                 }
             }
         }
@@ -477,7 +470,7 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
                 } else if (this.isLiteralChar()) {
                     this.isLiteral = true; // Flag new lines to be a block scalar literal until indentation resets
                     this.isLiteralKeep = isLiteralKeep(this.currentLine, this.position);
-                    this.blockIndent = blockIndentIndicator(this.currentLine, this.position);
+                    this.blockIndent = YamlLine.blockIndentIndicator(this.currentLine, this.position);
                 }
             }
         } else if (this.quoteNotation == ReadingQuoteStyle.SINGLE) {
@@ -552,7 +545,6 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
 
     protected void readTag() {
         this.readIndent(false);
-
         this.skipNodeProperties();
     }
 
@@ -663,61 +655,51 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
     }
 
     protected String readKey() throws IOException {
-        String key = null;
-
         this.mapKeyRead = false;
+        final boolean quotedKeyBelow = this.isMultiline() && this.isExplicit() && this.explicitNotation.isKey();
+        if (!quotedKeyBelow && (!this.hasChar() || !this.hasKey())) {
+            return null;
+        }
 
-        boolean hasChar = this.hasChar();
-
-        // An explicit quoted key may start in the next line (? ' with its content below)
-        final boolean quotedKeyBelow = !hasChar && this.isMultiline() && this.isExplicit() && this.explicitNotation.isKey();
-
-        if ((hasChar && this.hasKey()) || quotedKeyBelow) {
-            StringBuilder keyBuilder = new StringBuilder();
-
-            boolean withinQuotes = this.isInQuote();
-
-            this.stage = ReaderStage.KEY;
-
-            boolean explicitLiteral = this.isLiteral && this.isExplicit();
-
-            if (this.quoteNotation == ReadingQuoteStyle.LITERAL) {
-                keyBuilder.append(this.currentLine.substring(this.position));
-                this.skipToEnd();
-            } else if (explicitLiteral) { // ? |
-                // Skip the block scalar header (| or > with its indicators), a comment may follow it (? |- # comment)
-                while (hasChar && !isSpace(this.currentChar)) {
-                    hasChar = this.nextChar();
-                }
-                if (hasChar && this.currentLine.substring(this.position).trim().startsWith("#")) {
-                    this.stage = ReaderStage.COMMENT;
-                }
-                this.processMultiline(true);
-                this.skipToEnd();
-            } else {
-                while (hasChar && !this.isSectionKey() && this.stage != ReaderStage.QUOTE_CLOSE && !this.isComment()) {
-                    if (this.isEscaped) {
-                        hasChar = this.appendEscaped(keyBuilder); // "key with \"escape sequences\"\n"
-                    } else {
-                        keyBuilder.append(this.currentChar);
-                        hasChar = this.nextChar();
+        final boolean withinQuotes = this.isInQuote();
+        final boolean explicitLiteral = this.isLiteral && this.isExplicit();
+        final StringBuilder key = new StringBuilder();
+        this.stage = ReaderStage.KEY;
+        if (this.quoteNotation == ReadingQuoteStyle.LITERAL) {
+            key.append(this.currentLine.substring(this.position));
+            this.skipToEnd();
+        } else if (explicitLiteral) {
+            this.readBlockKeyHeader();
+        } else if (!quotedKeyBelow) {
+            while (this.hasChar() && !this.isSectionKey() && this.stage != ReaderStage.QUOTE_CLOSE && !this.isComment()) {
+                if (this.isEscaped) {
+                    if (!this.appendEscaped(key)) {
+                        break;
                     }
+                } else {
+                    key.append(this.currentChar);
+                    this.nextChar();
                 }
-            }
-
-            // A quote opened after the key is the quote of a multiline value (key: 'value)
-            if (explicitLiteral || quotedKeyBelow || (this.isMultiline() && !this.mapKeyRead)) {
-                this.readKeyMultiline(keyBuilder);
-            }
-
-            key = keyBuilder.toString();
-
-            if (!withinQuotes) {
-                key = key.trim();
             }
         }
 
-        return key;
+        // A quote opened after a map key belongs to its value.
+        if (explicitLiteral || quotedKeyBelow || (this.isMultiline() && !this.mapKeyRead)) {
+            this.readKeyMultiline(key);
+        }
+        return withinQuotes ? key.toString() : key.toString().trim();
+    }
+
+    private void readBlockKeyHeader() throws IOException {
+        // Skip the block indicators before the optional comment in "? |- # comment".
+        while (this.hasChar() && !isSpace(this.currentChar)) {
+            this.nextChar();
+        }
+        if (this.hasChar() && this.currentLine.substring(this.position).trim().startsWith("#")) {
+            this.stage = ReaderStage.COMMENT;
+        }
+        this.processMultiline(true);
+        this.skipToEnd();
     }
 
     /**
@@ -728,44 +710,7 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
      * @return true if there are more characters in the current line
      */
     protected boolean appendEscaped(final StringBuilder builder) {
-        int hexDigits = 0;
-        switch (this.currentChar) {
-            case '0': builder.append('\0'); break;
-            case 'a': builder.append('\u0007'); break;
-            case 'b': builder.append('\b'); break;
-            case 't': builder.append('\t'); break;
-            case 'n': builder.append('\n'); break;
-            case 'v': builder.append('\u000B'); break;
-            case 'f': builder.append('\f'); break;
-            case 'r': builder.append('\r'); break;
-            case 'e': builder.append('\u001B'); break;
-            case 'N': builder.append('\u0085'); break;
-            case '_': builder.append('\u00A0'); break;
-            case 'L': builder.append('\u2028'); break;
-            case 'P': builder.append('\u2029'); break;
-            case 'x': hexDigits = 2; break;
-            case 'u': hexDigits = 4; break;
-            case 'U': hexDigits = 8; break;
-            default: builder.append(this.currentChar); // \" \\ \/ \ (space) and tab
-        }
-        if (hexDigits > 0) {
-            final int start = this.position + 1;
-            final int end = start + hexDigits;
-            int codePoint = -1;
-            if (end <= this.currentLine.length()) {
-                try {
-                    codePoint = Integer.parseInt(this.currentLine.substring(start, end), 16);
-                } catch (NumberFormatException ignored) {
-                    // not an escape sequence
-                }
-            }
-            if (codePoint >= 0 && Character.isValidCodePoint(codePoint)) {
-                builder.appendCodePoint(codePoint);
-                this.position = end - 1; // the hex digits are not special chars
-            } else {
-                builder.append(this.currentChar);
-            }
-        }
+        this.position = YamlLine.appendEscaped(builder, this.currentLine, this.position);
         return this.nextChar();
     }
 
@@ -881,10 +826,12 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
             // The value of the explicit key starts in the : line (: key: value or : - value), its content is a child of the explicit key
             this.indent = this.explicitValueStart;
             this.contentIndent = this.explicitValueStart; // a block scalar of the content ends in a line less indented than its key
-            this.isEmptyListElement = this.isListElement && !this.isLiteral && this.quoteNotation == ReadingQuoteStyle.NONE
-                    && EMPTY_LIST_ELEMENT.matcher(this.currentLine.substring(this.indent).trim()).matches();
+            this.isEmptyListElement = this.emptyListIndicator(this.currentLine.substring(this.indent).trim());
         }
+        return this.trackContent(emptyListElement);
+    }
 
+    private KeyTree.Node trackContent(final KeyTree.Node emptyListElement) throws IOException {
         // Save the line values before reading the key, because reading a multiline key advances to its continuation lines
         final int indent = this.indent;
         final boolean isListElement = this.isListElement;
@@ -895,38 +842,35 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
         this.key = this.readKey();
 
         final boolean isContent = emptyListElement != null && indent > emptyListElement.getIndentation();
-
         if (isContent) {
-            // Content of the list element of the line above
             this.listElementContent = emptyListElement;
         }
-
         if (isListElement) {
             this.trackListElements(indent, nestedListColumns, isEmptyListElement, line);
             if (!isEmptyListElement) {
-                if (this.firstListMapKey != null) {
-                    this.trackPlainScalarValue(line, this.firstListMapKey);
-                } else {
-                    final int column = this.lineElementColumns.get(this.lineElementColumns.size() - 1);
-                    this.trackPlainScalar(line, this.currentNode, column, column + 1); // - value
-                }
+                final int column = this.lineElementColumns.get(this.lineElementColumns.size() - 1);
+                this.trackListValue(line, column, column + 1);
             }
             return this.lineElements.get(0); // outermost list element of the line
-        } else if (isContent) {
+        }
+        if (isContent) {
             this.trackListElementContent(emptyListElement, indent);
-            if (this.firstListMapKey != null) {
-                this.trackPlainScalarValue(line, this.firstListMapKey);
-            } else {
-                this.trackPlainScalar(line, emptyListElement, emptyListElement.getIndentation(), indent);
-            }
+            this.trackListValue(line, emptyListElement.getIndentation(), indent);
         } else {
             this.track(indent, this.key);
             if (this.key != null && this.isMapKey()) {
                 this.trackPlainScalarValue(line, this.currentNode);
             }
         }
-
         return this.currentNode;
+    }
+
+    private void trackListValue(final String line, final int column, final int valueStart) {
+        if (this.firstListMapKey != null) {
+            this.trackPlainScalarValue(line, this.firstListMapKey);
+        } else {
+            this.trackPlainScalar(line, this.currentNode, column, valueStart);
+        }
     }
 
     /**
@@ -1102,47 +1046,7 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
      * @return the index of the content after the <code>:</code> of the key, or -1 if the content does not start with a map key
      */
     protected static int mapValueStart(final String content) {
-        if (content.isEmpty()) {
-            return -1;
-        }
-        final char first = content.charAt(0);
-        int i = 0;
-        if (first == '\'' || first == '"') {
-            // Quoted key
-            i = 1;
-            while (i < content.length()) {
-                final char c = content.charAt(i);
-                if (first == '"' && c == '\\') {
-                    i += 2; // escaped character
-                } else if (c == first) {
-                    if (first == '\'' && i + 1 < content.length() && content.charAt(i + 1) == first) {
-                        i += 2; // escaped single quote
-                    } else {
-                        break;
-                    }
-                } else {
-                    i++;
-                }
-            }
-            i++; // closing quote
-            while (i < content.length() && isSpace(content.charAt(i))) {
-                i++;
-            }
-            return i < content.length() && content.charAt(i) == ':' && (i + 1 == content.length() || isSpace(content.charAt(i + 1))) ? i + 1 : -1;
-        }
-        if (first == '{' || first == '[' || first == '#' || first == '|' || first == '>') {
-            return -1;
-        }
-        for (; i < content.length(); i++) {
-            final char c = content.charAt(i);
-            if (c == '#' && i > 0 && isSpace(content.charAt(i - 1))) {
-                return -1; // comment
-            }
-            if (c == ':' && (i + 1 == content.length() || isSpace(content.charAt(i + 1)))) {
-                return i + 1;
-            }
-        }
-        return -1;
+        return YamlLine.mapValueStart(content);
     }
 
     /**
@@ -1184,36 +1088,7 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
      * @return true if the value is a plain scalar that may continue in the next lines
      */
     protected static boolean isPlainScalar(final String value) {
-        int i = 0;
-        // Skip the tags and anchors of the value
-        while (true) {
-            while (i < value.length() && isSpace(value.charAt(i))) {
-                i++;
-            }
-            if (i < value.length() && (value.charAt(i) == '!' || value.charAt(i) == '&')) {
-                while (i < value.length() && !isSpace(value.charAt(i))) {
-                    i++;
-                }
-            } else {
-                break;
-            }
-        }
-        if (i == value.length()) {
-            return false;
-        }
-        final char first = value.charAt(i);
-        if (first == '#' || first == '\'' || first == '"' || first == '|' || first == '>' || first == '[' || first == '{' || first == '*') {
-            return false;
-        }
-        if ((first == '?' || first == '-' || first == ':') && (i + 1 == value.length() || isSpace(value.charAt(i + 1)))) {
-            return false; // explicit key, list element or explicit value indicator
-        }
-        for (; i < value.length(); i++) {
-            if (value.charAt(i) == '#' && isSpace(value.charAt(i - 1))) {
-                return false; // a comment ends the plain scalar
-            }
-        }
-        return true;
+        return YamlLine.isPlainScalar(value);
     }
 
     /**
@@ -1238,11 +1113,7 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
     }
 
     protected static int leadingSpaces(final String line) {
-        int i = 0;
-        while (i < line.length() && isSpace(line.charAt(i))) {
-            i++;
-        }
-        return i;
+        return YamlLine.leadingSpaces(line);
     }
 
     /**
@@ -1308,26 +1179,9 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
             return this.endExplicitValue(); // : key: value
         }
 
-        boolean addKey = this.explicitNotation.isKey();
-        boolean isListKey = addKey && this.isListElement && !this.explicitInListElement; // ? -
-
-        if (addKey && this.isLiteral) {
-            this.explicitNotation.blockKey = new StringBuilder(this.currentLine.substring(this.position)).append('\n');
-        }
-
-        KeyTree.Node listElement = null;
-
-        if (addKey && this.explicitInListElement) {
-            // The explicit key is the first key of a list map element (- ? key), also of a nested list element (- - ? key)
-            this.key = null;
-            final int contentIndent = this.contentIndent; // the content of the explicit key is indented deeper than the ?
-            this.trackListElements(this.indent, this.nestedListColumns, false, this.currentLine);
-            this.contentIndent = contentIndent;
-            listElement = this.lineElements.get(0); // outermost list element of the line
-            this.explicitLineElements = this.lineElements;
-            this.explicitLineElementColumns = new ArrayList<>(this.lineElementColumns);
-            this.explicitLineElementColumns.add(this.explicitNotation.getIndentation());
-        }
+        final boolean addKey = this.explicitNotation.isKey();
+        final boolean isListKey = addKey && this.isListElement && !this.explicitInListElement; // ? -
+        final KeyTree.Node listElement = addKey ? this.prepareExplicitKey() : null;
 
         this.key = this.readKey();
 
@@ -1365,6 +1219,24 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
         }
 
         return this.currentNode;
+    }
+
+    private KeyTree.Node prepareExplicitKey() {
+        if (this.isLiteral) {
+            this.explicitNotation.blockKey = new StringBuilder(this.currentLine.substring(this.position)).append('\n');
+        }
+        if (!this.explicitInListElement) {
+            return null;
+        }
+        // Save the elements of "- - ? key" before readKey advances to the value line.
+        this.key = null;
+        final int contentIndent = this.contentIndent;
+        this.trackListElements(this.indent, this.nestedListColumns, false, this.currentLine);
+        this.contentIndent = contentIndent;
+        this.explicitLineElements = this.lineElements;
+        this.explicitLineElementColumns = new ArrayList<>(this.lineElementColumns);
+        this.explicitLineElementColumns.add(this.explicitNotation.getIndentation());
+        return this.lineElements.get(0);
     }
 
     /**
