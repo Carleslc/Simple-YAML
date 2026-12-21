@@ -827,4 +827,30 @@ final class YamlCommentParserTest {
         MatcherAssert.assertThat(loaded.getComment("k5[0]"), new IsEqual<>("element comment"));
         MatcherAssert.assertThat(loaded.getComment("k5[0][0]", CommentType.SIDE), new IsEqual<>("side"));
     }
+
+    @Test
+    void testCommentsAfterBlockScalars() throws IOException {
+        assertSaved("empty: |-\nnext: value # next\n", "empty: ''\nnext: value # next\n");
+        assertSaved("key: |\n    text\n  # outside\nnext: value\n", "key: |\n  text\n# outside\nnext: value\n");
+        final String indented = "key: |2-\n    text\n  # inside\n  more\nnext: value # next\n";
+        assertSaved(indented, indented);
+    }
+
+    @Test
+    void testExplicitBlockKeysWithSameFoldedText() throws IOException {
+        final String content = "# first\n? |-\n  a\n  b\n: one\n" +
+                "# second\n? |\n  a\n  b\n: two\n" +
+                "# third\n? |-\n  a\n\n  b\n: three\n";
+        final YamlFile loaded = assertSaved(content, content);
+        MatcherAssert.assertThat(loaded.getComment("a\nb"), new IsEqual<>("first"));
+        MatcherAssert.assertThat(loaded.getComment("a\nb\n"), new IsEqual<>("second"));
+        MatcherAssert.assertThat(loaded.getComment("a\n\nb"), new IsEqual<>("third"));
+    }
+
+    @Test
+    void testExplicitBlockValueWithProperties() throws IOException {
+        final String key = "? |-\n  a\n  b\n: ";
+        final String value = "|-\n  # data\n  hello\n";
+        assertSaved(key + "!!str &text " + value, key + value);
+    }
 }

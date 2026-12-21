@@ -3,9 +3,13 @@ package org.simpleyaml.configuration.comments;
 import org.simpleyaml.configuration.ConfigurationSection;
 import org.simpleyaml.configuration.file.YamlConfigurationOptions;
 import org.simpleyaml.utils.StringUtils;
+import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.events.Event;
+import org.yaml.snakeyaml.events.ScalarEvent;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.io.StringReader;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -49,6 +53,10 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
      * If the last block scalar read keeps its trailing blank lines (<code>|+</code> or <code>&gt;+</code>).
      */
     protected boolean isLiteralKeep = false;
+
+    // Relative indentation of a block scalar. Zero until inferred or supplied by the header.
+    private int blockIndent;
+
     protected ReadingQuoteStyle quoteNotation = ReadingQuoteStyle.NONE;
 
     protected boolean beginExplicit = false;
@@ -226,6 +234,12 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
             int indent = this.readIndent();
             this.trim = this.currentLine.substring(indent).trim();
             this.checkSpecialLines(literal, indent);
+            if (this.quoteNotation == ReadingQuoteStyle.LITERAL && this.isExplicit() && this.explicitNotation.isKey()) {
+                this.explicitNotation.appendBlockLine(this.currentLine);
+            }
+            if (this.explicitValueLine && !this.isListElement) {
+                this.skipNodeProperties();
+            }
             this.readNestedListElements();
             this.isEmptyListElement = this.isListElement && !this.isExplicit() && !this.isLiteral
                     && this.quoteNotation == ReadingQuoteStyle.NONE && EMPTY_LIST_ELEMENT.matcher(this.trim).matches();
@@ -363,17 +377,33 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
         return false;
     }
 
+    private static int blockIndentIndicator(final String line, final int position) {
+        int i = position + 1;
+        if (i < line.length() && (line.charAt(i) == '+' || line.charAt(i) == '-')) {
+            i++;
+        }
+        return i < line.length() && line.charAt(i) >= '1' && line.charAt(i) <= '9' ? line.charAt(i) - '0' : 0;
+    }
+
     protected boolean isLiteralChar() {
         return this.currentChar == '|' || this.currentChar == '>';
     }
 
     protected void checkSpecialLines(final boolean wasLiteral, final int indent) throws IOException {
         if (wasLiteral && this.isLiteral) {
-            if (this.quoteNotation != ReadingQuoteStyle.LITERAL) {
-                // First line of the block scalar literal
+            final int relativeIndent = indent - this.contentIndent;
+            if (this.trim.isEmpty() || relativeIndent >= Math.max(1, this.blockIndent)) {
                 this.quoteNotation = ReadingQuoteStyle.LITERAL;
-            } else if (indent <= this.contentIndent && !this.trim.isEmpty()) {
-                // Indentation reset, block scalar literal finished (blank lines are content of the block)
+                if (this.blockIndent == 0 && !this.trim.isEmpty()) {
+                    this.blockIndent = relativeIndent;
+                }
+            } else {
+                // Even the first line can be outside the block (an empty scalar).
+                if (relativeIndent > 0 && this.trim.startsWith("#")) {
+                    // Align the comment with the header so a smaller output indent cannot turn it into data.
+                    this.currentLine = this.currentLine.substring(relativeIndent);
+                    this.position -= relativeIndent;
+                }
                 this.quoteNotation = ReadingQuoteStyle.NONE;
                 this.isLiteral = false;
                 this.indent = indent;
@@ -447,6 +477,7 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
                 } else if (this.isLiteralChar()) {
                     this.isLiteral = true; // Flag new lines to be a block scalar literal until indentation resets
                     this.isLiteralKeep = isLiteralKeep(this.currentLine, this.position);
+                    this.blockIndent = blockIndentIndicator(this.currentLine, this.position);
                 }
             }
         } else if (this.quoteNotation == ReadingQuoteStyle.SINGLE) {
@@ -522,14 +553,15 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
     protected void readTag() {
         this.readIndent(false);
 
-        if (this.hasChar() && this.currentChar == '!' && this.hasNext() && this.peek(+1) == '!') {
-            this.nextChar();
+        this.skipNodeProperties();
+    }
 
-            //noinspection StatementWithEmptyBody
-            while (this.nextChar() && !isSpace(this.currentChar)) {
-                // skip
+    private void skipNodeProperties() {
+        // Tags and anchors can precede a quoted value or a block scalar header.
+        while (this.hasChar() && !this.isInQuote() && (this.currentChar == '!' || this.currentChar == '&')) {
+            while (this.hasNext() && !isSpace(this.peek(1))) {
+                this.position++;
             }
-
             this.readIndent(false);
         }
     }
@@ -1280,7 +1312,7 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
         boolean isListKey = addKey && this.isListElement && !this.explicitInListElement; // ? -
 
         if (addKey && this.isLiteral) {
-            this.explicitNotation.literal = true; // ? |
+            this.explicitNotation.blockKey = new StringBuilder(this.currentLine.substring(this.position)).append('\n');
         }
 
         KeyTree.Node listElement = null;
@@ -1367,6 +1399,13 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
             if (foldLines(name).equals(folded)) {
                 if (!literal && name.equals(key)) {
                     return name;
+                }
+                if (literal && match != null && this.explicitNotation != null) {
+                    // Distinct keys can fold to the same text. Only then decode the original scalar.
+                    final String exact = this.explicitNotation.blockKeyValue();
+                    if (exact != null && keys.contains(exact)) {
+                        return exact;
+                    }
                 }
                 if (match == null || (literal && hasLineBreak(name) && !hasLineBreak(match))) {
                     match = name; // a block scalar key has line breaks
@@ -1489,9 +1528,26 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
         private boolean isListKey = false;
 
         /**
-         * If the key is a block scalar (<code>? |</code>).
+         * Original block scalar of an explicit key, relative to the column of the question mark.
          */
-        private boolean literal = false;
+        private StringBuilder blockKey;
+
+        private void appendBlockLine(final String line) {
+            if (this.blockKey != null) {
+                this.blockKey.append(line.substring(Math.min(this.indent, line.length()))).append('\n');
+            }
+        }
+
+        private String blockKeyValue() {
+            if (this.blockKey != null) {
+                for (final Event event : new Yaml().parse(new StringReader(this.blockKey.toString()))) {
+                    if (event instanceof ScalarEvent) {
+                        return ((ScalarEvent) event).getValue();
+                    }
+                }
+            }
+            return null;
+        }
 
         ReadingExplicitStyle(int indent) {
             this.step = KEY;
@@ -1516,7 +1572,7 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
 
         public KeyTree.Node track() {
             if (this.node == null) {
-                final String key = this.isListKey ? this.getKey() : YamlCommentReader.this.resolveKey(this.getIndentation(), this.getKey(), this.literal);
+                final String key = this.isListKey ? this.getKey() : YamlCommentReader.this.resolveKey(this.getIndentation(), this.getKey(), this.blockKey != null);
                 this.node = YamlCommentReader.this.track(this.getIndentation(), key);
             }
             return this.node;

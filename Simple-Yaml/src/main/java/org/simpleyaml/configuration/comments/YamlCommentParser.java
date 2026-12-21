@@ -67,6 +67,10 @@ public class YamlCommentParser extends YamlCommentReader {
             }
             this.literalBlankLines = 0;
         }
+        if (this.quoteNotation == ReadingQuoteStyle.LITERAL) {
+            // The whole line belongs to the scalar, including any # characters.
+            return;
+        }
         if (this.isEmptyListElement) {
             this.track(); // - # comment
         } else if (this.isComment()) {

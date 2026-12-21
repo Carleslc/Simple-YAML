@@ -83,10 +83,7 @@ public class YamlCommentDumper extends YamlCommentReader {
         this.clearSection();
         final String line = this.currentLine; // reading a multiline key advances currentLine to its last continuation line
         final KeyTree.Node node = this.track();
-        if (this.appendExplicitListElement()) {
-            // The comments of the list elements of the line have been written with the lines of the explicit key
-            this.lineElements = null;
-        }
+        this.appendExplicitListElement();
         if (this.explicitValueNode != null) {
             this.appendExplicitValue(node);
             return;
@@ -147,13 +144,12 @@ public class YamlCommentDumper extends YamlCommentReader {
      * <p>The block comment is written above the lines of the explicit key,
      * and the side comment in the first line, after the block scalar header (<code>- ? | # comment</code>).</p>
      *
-     * @return true if the comments of the list elements of the line have been written
      * @throws IOException if any problem arise while writing
      */
-    protected boolean appendExplicitListElement() throws IOException {
+    protected void appendExplicitListElement() throws IOException {
         final KeyTree.Node element = this.explicitListElement;
         if (element == null || this.explicitBlock == null) {
-            return false;
+            return;
         }
         // The list elements of the line, also nested (- - ? |), from the outermost to the innermost
         final List<KeyTree.Node> elements = this.explicitLineElements != null && !this.explicitLineElements.isEmpty()
@@ -185,7 +181,8 @@ public class YamlCommentDumper extends YamlCommentReader {
             }
             this.explicitBlock = explicitBlock;
         }
-        return true;
+        // These list elements were written with the key. Do not repeat their comments on its value line.
+        this.lineElements = null;
     }
 
     /**
