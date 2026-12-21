@@ -98,6 +98,11 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
      * The list elements of the last <code>- ? key</code> line (also nested <code>- - ? key</code>), from the outermost to the innermost.
      */
     protected List<KeyTree.Node> explicitLineElements;
+
+    /**
+     * The columns of the {@link #explicitLineElements} followed by the column of the explicit key (the <code>?</code>).
+     */
+    protected List<Integer> explicitLineElementColumns;
     protected ReadingExplicitStyle explicitNotation;
 
     protected KeyTree.Node currentNode;
@@ -301,7 +306,9 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
     }
 
     protected boolean canStartComment() {
-        return this.position == 0 || this.stage == ReaderStage.QUOTE_CLOSE ||
+        // A line of a multiline quoted scalar starting with # is content, not a comment
+        return (this.position == 0 && (this.quoteNotation == ReadingQuoteStyle.NONE || this.quoteNotation == ReadingQuoteStyle.LITERAL))
+                || this.stage == ReaderStage.QUOTE_CLOSE ||
                 (!this.isInQuote() && this.position > 0 && isSpace(this.peek(-1)));
     }
 
@@ -384,6 +391,8 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
                 // The content of the explicit key (- ? |) is indented deeper than the ?
                 this.contentIndent = this.explicitColumn;
             }
+            this.explicitLineElements = null;
+            this.explicitLineElementColumns = null;
             this.explicitNotation = new ReadingExplicitStyle(this.explicitInListElement ? this.explicitColumn : indent);
         } else if (this.isExplicit() && !this.isBlank() && indent <= this.explicitNotation.getIndentation()
                 && this.trim.charAt(0) != ReadingExplicitStyle.VALUE && !(this.trim.charAt(0) == '#' && this.explicitNotation.isKey())) {
@@ -412,6 +421,8 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
                         this.beginExplicit = false;
                         this.endExplicitNotation();
                         this.contentIndent = this.explicitColumn; // the content of the explicit key is indented deeper than the ?
+                        this.explicitLineElements = null;
+                        this.explicitLineElementColumns = null;
                         this.explicitNotation = new ReadingExplicitStyle(this.explicitColumn);
                         if (this.nextChar()) {
                             this.readIndent(false);
@@ -626,7 +637,10 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
 
         boolean hasChar = this.hasChar();
 
-        if (hasChar && this.hasKey()) {
+        // An explicit quoted key may start in the next line (? ' with its content below)
+        final boolean quotedKeyBelow = !hasChar && this.isMultiline() && this.isExplicit() && this.explicitNotation.isKey();
+
+        if ((hasChar && this.hasKey()) || quotedKeyBelow) {
             StringBuilder keyBuilder = new StringBuilder();
 
             boolean withinQuotes = this.isInQuote();
@@ -660,7 +674,7 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
             }
 
             // A quote opened after the key is the quote of a multiline value (key: 'value)
-            if (explicitLiteral || (this.isMultiline() && !this.mapKeyRead)) {
+            if (explicitLiteral || quotedKeyBelow || (this.isMultiline() && !this.mapKeyRead)) {
                 this.readKeyMultiline(keyBuilder);
             }
 
@@ -834,6 +848,7 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
             }
             // The value of the explicit key starts in the : line (: key: value or : - value), its content is a child of the explicit key
             this.indent = this.explicitValueStart;
+            this.contentIndent = this.explicitValueStart; // a block scalar of the content ends in a line less indented than its key
             this.isEmptyListElement = this.isListElement && !this.isLiteral && this.quoteNotation == ReadingQuoteStyle.NONE
                     && EMPTY_LIST_ELEMENT.matcher(this.currentLine.substring(this.indent).trim()).matches();
         }
@@ -1278,6 +1293,8 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
             this.contentIndent = contentIndent;
             listElement = this.lineElements.get(0); // outermost list element of the line
             this.explicitLineElements = this.lineElements;
+            this.explicitLineElementColumns = new ArrayList<>(this.lineElementColumns);
+            this.explicitLineElementColumns.add(this.explicitNotation.getIndentation());
         }
 
         this.key = this.readKey();
@@ -1305,6 +1322,14 @@ public abstract class YamlCommentReader extends YamlCommentMapper implements Clo
 
         if (!addKey && this.isListElement) {
             this.trackListElement();
+        }
+
+        if (this.explicitNotation.isValue() && this.currentLine != null && this.currentLine.trim().startsWith(String.valueOf(ReadingExplicitStyle.VALUE))) {
+            // A plain scalar value of the explicit key may continue in the next lines (a long value split by the dumper)
+            final int valueStart = this.explicitValueColumn();
+            if (valueStart >= 0) {
+                this.trackPlainScalar(this.currentLine, this.currentNode, this.explicitNotation.getIndentation(), valueStart);
+            }
         }
 
         return this.currentNode;

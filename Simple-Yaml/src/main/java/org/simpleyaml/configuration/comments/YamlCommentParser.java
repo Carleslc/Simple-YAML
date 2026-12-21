@@ -120,6 +120,10 @@ public class YamlCommentParser extends YamlCommentReader {
         if (this.lineElements != null) {
             this.trackListElementComments();
         }
+        if (this.isExplicit() && node != null && node == this.explicitNotation.getNode()) {
+            // The lines of a - ? key have been read until its : line
+            this.trackExplicitListElementComments();
+        }
         this.trackBlockComment(node);
         // The side comment of a list element line belongs to the innermost list element (- - value # comment)
         this.trackSideComment(this.lineElements != null ? this.currentNode : node);
@@ -128,6 +132,7 @@ public class YamlCommentParser extends YamlCommentReader {
 
     @Override
     protected void endExplicitBlock() throws IOException {
+        this.trackExplicitListElementComments();
         this.trackBlockCommentExplicit(this.currentNode);
         this.trackSideComment(this.currentNode);
     }
@@ -184,6 +189,37 @@ public class YamlCommentParser extends YamlCommentReader {
         } else {
             this.blockComment = new StringBuilder(comments[0]);
         }
+    }
+
+    /**
+     * Split the block comment above a list element line with an explicit key (<code>- ? key</code>, also nested <code>- - ? key</code>)
+     * between the list elements of the line and the explicit key by their indentation, as {@link #trackListElementComments()}.
+     * <p>The comment of the explicit key remains in {@link #blockComment}.</p>
+     */
+    protected void trackExplicitListElementComments() {
+        final List<KeyTree.Node> elements = this.explicitLineElements;
+        final List<Integer> columns = this.explicitLineElementColumns;
+        if (this.blockComment == null || elements == null || elements.isEmpty() || columns == null || columns.size() != elements.size() + 1) {
+            return;
+        }
+        final String[] comments = splitListElementComment(this.blockComment.toString(), columns.subList(1, columns.size()));
+        String outerComment = comments[0];
+        if (outerComment != null && !this.headerParsed) {
+            outerComment = removeHeader(outerComment, this.options());
+            this.headerParsed = true;
+        }
+        if (outerComment != null) {
+            this.setRawComment(elements.get(0), outerComment, CommentType.BLOCK);
+        }
+        for (int i = 1; i < elements.size(); i++) {
+            if (comments[i] != null) {
+                this.setRawComment(elements.get(i), comments[i], CommentType.BLOCK);
+            }
+        }
+        this.explicitLineElementColumns = null; // the comments above the line have been split
+        final String keyComment = comments[elements.size()];
+        this.blockComment = keyComment != null ? new StringBuilder(keyComment) : null;
+        this.blockCommentStarted = keyComment != null;
     }
 
     /**

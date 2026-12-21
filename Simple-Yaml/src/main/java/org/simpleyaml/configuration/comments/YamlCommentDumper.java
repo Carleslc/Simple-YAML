@@ -83,7 +83,10 @@ public class YamlCommentDumper extends YamlCommentReader {
         this.clearSection();
         final String line = this.currentLine; // reading a multiline key advances currentLine to its last continuation line
         final KeyTree.Node node = this.track();
-        this.appendExplicitListElement();
+        if (this.appendExplicitListElement()) {
+            // The comments of the list elements of the line have been written with the lines of the explicit key
+            this.lineElements = null;
+        }
         if (this.explicitValueNode != null) {
             this.appendExplicitValue(node);
             return;
@@ -144,12 +147,13 @@ public class YamlCommentDumper extends YamlCommentReader {
      * <p>The block comment is written above the lines of the explicit key,
      * and the side comment in the first line, after the block scalar header (<code>- ? | # comment</code>).</p>
      *
+     * @return true if the comments of the list elements of the line have been written
      * @throws IOException if any problem arise while writing
      */
-    protected void appendExplicitListElement() throws IOException {
+    protected boolean appendExplicitListElement() throws IOException {
         final KeyTree.Node element = this.explicitListElement;
         if (element == null || this.explicitBlock == null) {
-            return;
+            return false;
         }
         // The list elements of the line, also nested (- - ? |), from the outermost to the innermost
         final List<KeyTree.Node> elements = this.explicitLineElements != null && !this.explicitLineElements.isEmpty()
@@ -181,6 +185,7 @@ public class YamlCommentDumper extends YamlCommentReader {
             }
             this.explicitBlock = explicitBlock;
         }
+        return true;
     }
 
     /**
@@ -612,7 +617,9 @@ public class YamlCommentDumper extends YamlCommentReader {
     @Override
     protected void processMultiline(boolean inQuoteBlock) throws IOException {
         Writer writer;
-        if (this.isExplicit()) {
+        if (this.isExplicit() && this.explicitNotation.isKey()) {
+            // The lines of an explicit key are written with its block comment
+            // (the continuation lines of a scalar value are written after its first line)
             if (this.explicitBlock == null) {
                 this.explicitBlock = new StringWriter();
             }

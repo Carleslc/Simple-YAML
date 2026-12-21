@@ -710,4 +710,121 @@ final class YamlCommentParserTest {
         MatcherAssert.assertThat(loaded.getComment("a.a\nb[0]", CommentType.SIDE), new IsEqual<>("s"));
     }
 
+    @Test
+    void testCommentWithinQuotedScalar() throws IOException {
+        // A line of a quoted scalar in several lines starting with # is content, also in the first column
+        final String content = "'?': 'a\n" +
+                "\n" +
+                "# c\n" +
+                "\n" +
+                "   b'\n" +
+                "# k comment\n" +
+                "k: 1\n";
+
+        final YamlFile loaded = assertSaved(content, "'?': |-\n" +
+                "  a\n" +
+                "  # c\n" +
+                "  b\n" +
+                "# k comment\n" +
+                "k: 1\n");
+
+        MatcherAssert.assertThat(loaded.getString("?"), new IsEqual<>("a\n# c\nb"));
+        MatcherAssert.assertThat(loaded.getComment("?"), new IsNull<>());
+        MatcherAssert.assertThat(loaded.getComment("?", CommentType.SIDE), new IsNull<>());
+        MatcherAssert.assertThat(loaded.getComment("k"), new IsEqual<>("k comment"));
+    }
+
+    @Test
+    void testExplicitKeyScalarValues() throws IOException {
+        // Quoted value in several lines
+        String content = "? |-\n" +
+                "  multi\n" +
+                "  line\n" +
+                ": 'long value that will be wrapped by the dumper when the width is small enough to\n" +
+                "  split it: x'\n";
+
+        YamlFile loaded = assertSaved(content, content);
+
+        MatcherAssert.assertThat(loaded.getString("multi\nline"),
+                new IsEqual<>("long value that will be wrapped by the dumper when the width is small enough to split it: x"));
+
+        // Plain value in several lines (a long value split by the dumper)
+        content = "k0: \"1\"\n" +
+                "# comment\n" +
+                "? \"multi\\nline\\n\"\n" +
+                ": \"long value that will be wrapped by the dumper when the width is small enough to split it\"\n";
+
+        loaded = assertSaved(content, "k0: '1'\n" +
+                "# comment\n" +
+                "? |\n" +
+                "  multi\n" +
+                "  line\n" +
+                ": long value that will be wrapped by the dumper when the width is small enough to\n" +
+                "  split it\n");
+
+        MatcherAssert.assertThat(loaded.getComment("multi\nline\n"), new IsEqual<>("comment"));
+
+        // Block scalar of the first key of a map value
+        content = "? |\n" +
+                "   multi\n" +
+                "   line\n" +
+                ": \"k12\": |-\n" +
+                "    {\n" +
+                "  # comment\n" +
+                "  \"k19\": 1\n";
+
+        loaded = assertSaved(content, "? |\n" +
+                "  multi\n" +
+                "  line\n" +
+                ": k12: '{'\n" +
+                "  # comment\n" +
+                "  k19: 1\n");
+
+        MatcherAssert.assertThat(loaded.getComment("multi\nline\n.k19"), new IsEqual<>("comment"));
+    }
+
+    @Test
+    void testExplicitQuotedKeyInNextLine() throws IOException {
+        final String content = "# comment\n" +
+                "? '\n" +
+                "  x\n" +
+                "  lead'\n" +
+                ": v\n";
+
+        final YamlFile loaded = assertSaved(content, "# comment\n" +
+                "' x lead': v\n");
+
+        MatcherAssert.assertThat(loaded.getComment(" x lead"), new IsEqual<>("comment"));
+        MatcherAssert.assertThat(YamlFile.loadConfigurationFromString(content, true).getComment(" x lead"), new IsEqual<>("comment"));
+    }
+
+    @Test
+    void testExplicitKeyInNestedListElementComments() throws IOException {
+        final String content = "k5:\n" +
+                "  # element comment\n" +
+                "  - - ? |- # side\n" +
+                "        multi\n" +
+                "        line\n" +
+                "      # key comment\n" +
+                "      : x # value side\n" +
+                "    - 36.2\n";
+
+        final YamlFile yamlFile = YamlFile.loadConfigurationFromString(content, true);
+
+        MatcherAssert.assertThat(yamlFile.getComment("k5[0]"), new IsEqual<>("element comment"));
+        MatcherAssert.assertThat(yamlFile.getComment("k5[0][0]", CommentType.SIDE), new IsEqual<>("side"));
+
+        // The side comment of the nested list element is not repeated in the line of the value
+        final YamlFile loaded = assertSaved(content, "k5:\n" +
+                "  # element comment\n" +
+                "        # key comment\n" +
+                "  -   - ? |- # side\n" +
+                "          multi\n" +
+                "          line\n" +
+                "        : x # value side\n" +
+                "      - 36.2\n");
+
+        MatcherAssert.assertThat(loaded.getComment("k5[0]"), new IsEqual<>("element comment"));
+        MatcherAssert.assertThat(loaded.getComment("k5[0][0]", CommentType.SIDE), new IsEqual<>("side"));
+    }
 }
