@@ -47,6 +47,23 @@ class DumperBusTest {
     }
 
     @Test
+    void awaitBlankLines() throws IOException {
+        final DumperBus bus = new DumperBus(writer -> {
+            writer.write("first\n");
+            writer.write("\n"); // blank line, like in a block scalar
+            writer.write("second\nthird\r\n\nlast");
+        });
+
+        bus.dump();
+
+        MatcherAssert.assertThat(
+                "Blank lines and line breaks within a write must be lines!",
+                awaitAll(bus),
+                new IsEqual<>(Arrays.asList("first", "", "second", "third", "", "last"))
+        );
+    }
+
+    @Test
     void awaitDoesNotEndBeforeTheSourceFinishes() throws IOException {
         final Thread consumer = Thread.currentThread();
 

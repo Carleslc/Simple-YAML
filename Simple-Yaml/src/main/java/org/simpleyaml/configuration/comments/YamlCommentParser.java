@@ -43,11 +43,31 @@ public class YamlCommentParser extends YamlCommentReader {
         return this.reader.readLine();
     }
 
+    /**
+     * Blank lines read in a block scalar, which are content of the block scalar if it continues.
+     */
+    protected int literalBlankLines = 0;
+
     @Override
     protected void processLine() throws IOException {
         if (this.isBlank()) {
-            this.appendLine();
-        } else if (this.isEmptyListElement) {
+            if (this.quoteNotation == ReadingQuoteStyle.LITERAL) {
+                this.literalBlankLines++;
+            } else {
+                this.appendLine();
+            }
+            return;
+        }
+        if (this.literalBlankLines > 0) {
+            if (this.quoteNotation != ReadingQuoteStyle.LITERAL && !this.isLiteralKeep) {
+                // The block scalar ended: the blank lines below it are not content
+                for (int i = 0; i < this.literalBlankLines; i++) {
+                    this.appendLine();
+                }
+            }
+            this.literalBlankLines = 0;
+        }
+        if (this.isEmptyListElement) {
             this.track(); // - # comment
         } else if (this.isComment()) {
             this.appendCommentLine();
@@ -86,6 +106,11 @@ public class YamlCommentParser extends YamlCommentReader {
 
     @Override
     protected KeyTree.Node track() throws IOException {
+        if (this.isPlainContinuation) {
+            // The side comment of a multiline plain scalar is in its last line
+            this.trackSideComment(this.plainScalarNode);
+            return null;
+        }
         this.trackSideCommentBelow(true, this.firstInnerColumn());
         // The current node is the innermost list element of a list element line, and the node returned the outermost
         final KeyTree.Node node = super.track();
@@ -196,6 +221,8 @@ public class YamlCommentParser extends YamlCommentReader {
             if (this.firstListMapKey != null) {
                 this.setRawComment(this.firstListMapKey, comment, CommentType.BLOCK);
             } else {
+                // The content is the value of the list element: its comment is written above the - line
+                comment = YamlCommentDumper.indentComment(comment, element.getIndentation() - this.indent);
                 final String elementComment = this.getRawComment(element, CommentType.BLOCK);
                 this.setRawComment(element, elementComment == null ? comment : elementComment + '\n' + comment, CommentType.BLOCK);
             }
@@ -279,6 +306,9 @@ public class YamlCommentParser extends YamlCommentReader {
     protected void trackSideComment(final KeyTree.Node node) throws IOException {
         if (this.isExplicit()) {
             if (this.currentLine != null && !this.explicitNotation.isFinished()) {
+                if (this.trim.startsWith("#")) {
+                    return; // reading a multiline key advanced to a comment line between the key and its value, already processed
+                }
                 this.readValue();
 
                 if (this.isComment() && this.isExplicit()) { // ensure it is still explicit, because reading multiline value it can be finished
@@ -372,8 +402,14 @@ public class YamlCommentParser extends YamlCommentReader {
 
     @Override
     protected void processMultiline(boolean inQuoteBlock) {
-        if (this.isExplicit() && this.isComment()) {
-            this.explicitNotation.addComment(this.currentLine.substring(this.position));
+        // If the block scalar of the key ended, the line is processed as a new line
+        if (inQuoteBlock && this.isExplicit() && this.isComment()) {
+            final String comment = this.currentLine.substring(this.position);
+            if (this.explicitInListElement && this.explicitNotation.isKey() && this.currentNode != null) {
+                this.setSideComment(this.currentNode, comment); // the side comment of the list element (- ? | # comment)
+            } else {
+                this.explicitNotation.addComment(comment);
+            }
         }
     }
 

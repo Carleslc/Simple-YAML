@@ -63,7 +63,7 @@ public class DumperBus extends Writer {
 
     /**
      * Append to line a portion of an array of characters.
-     * <p>New lines are flushed.</p>
+     * <p>Every line break ends a line, which is added to the queue, also if it is empty.</p>
      *
      * @param  str      Array of characters
      * @param  offset   Offset from which to start writing characters
@@ -78,26 +78,37 @@ public class DumperBus extends Writer {
     @SuppressWarnings("SynchronizeOnNonFinalField")
     public void write(char[] str, int offset, int len) throws IOException {
         synchronized (lock) {
-            // This only handles new lines at the end of the string to ensure good performance
-            int last = offset + len - 1;
-            if (last >= offset && last < str.length && str[last] == '\n') {
-                last--;
-                len--;
-                if (last >= offset && str[last] == '\r') {
-                    len--;
+            final int end = offset + len;
+            int start = offset;
+            for (int i = offset; i < end; i++) {
+                if (str[i] == '\n') {
+                    this.lineBuffer.append(str, start, i - start);
+                    this.newLine();
+                    start = i + 1;
                 }
-                if (len > 0) {
-                    this.lineBuffer.append(str, offset, len);
-                }
-                this.flush();
-            } else {
-                this.lineBuffer.append(str, offset, len);
+            }
+            if (start < end) {
+                this.lineBuffer.append(str, start, end - start);
             }
         }
     }
 
     /**
-     * Append the current characters to the queue as a new line and reset the current line buffer.
+     * Append the current characters to the queue as a new line, also if it is empty (a blank line),
+     * and reset the current line buffer.
+     * @throws IOException if I/O error occurs
+     */
+    private void newLine() throws IOException {
+        final int length = this.lineBuffer.length();
+        if (length > 0 && this.lineBuffer.charAt(length - 1) == '\r') {
+            this.lineBuffer.setLength(length - 1); // \r\n line break
+        }
+        this.append(this.lineBuffer.toString());
+        this.lineBuffer.setLength(0);
+    }
+
+    /**
+     * Append the current characters to the queue as a new line, if any, and reset the current line buffer.
      * @throws IOException if I/O error occurs
      */
     @Override

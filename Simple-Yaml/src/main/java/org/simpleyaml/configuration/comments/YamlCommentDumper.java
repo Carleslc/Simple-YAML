@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.StringWriter;
 import java.io.Writer;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 public class YamlCommentDumper extends YamlCommentReader {
@@ -17,6 +18,11 @@ public class YamlCommentDumper extends YamlCommentReader {
     protected final DumperBus bus;
     protected BufferedWriter writer;
     protected StringWriter explicitBlock;
+
+    /**
+     * If the current line has been read ahead and it is pending to be processed.
+     */
+    protected boolean lineAhead = false;
     protected StringWriter multilineKeyBlock;
 
     protected KeyTree.Node commentNode, commentNodeFallback, firstListMapElement;
@@ -48,7 +54,8 @@ public class YamlCommentDumper extends YamlCommentReader {
     public void dump() throws IOException {
         this.bus.dump();
 
-        while (this.nextLine()) {
+        while (this.lineAhead || this.nextLine()) {
+            this.lineAhead = false;
             this.processLine();
             this.writer.write('\n');
         }
@@ -68,9 +75,20 @@ public class YamlCommentDumper extends YamlCommentReader {
 
     @Override
     protected void processLine() throws IOException {
+        if (this.isBlank()) {
+            // The blank lines of the dump source are content of a scalar value, they do not have comments
+            this.writer.write(this.currentLine);
+            return;
+        }
         this.clearSection();
         final String line = this.currentLine; // reading a multiline key advances currentLine to its last continuation line
-        this.getCommentNode(this.track());
+        final KeyTree.Node node = this.track();
+        this.appendExplicitListElement();
+        if (this.explicitValueNode != null) {
+            this.appendExplicitValue(node);
+            return;
+        }
+        this.getCommentNode(node);
         this.appendBlockComment();
         if (this.multilineKeyBlock != null) {
             this.writer.write(line);
@@ -119,6 +137,107 @@ public class YamlCommentDumper extends YamlCommentReader {
                 }
             }
         }
+    }
+
+    /**
+     * Write the comments of the list element of a <code>- ? |</code> line, which has been read with the lines of its explicit key.
+     * <p>The block comment is written above the lines of the explicit key,
+     * and the side comment in the first line, after the block scalar header (<code>- ? | # comment</code>).</p>
+     *
+     * @throws IOException if any problem arise while writing
+     */
+    protected void appendExplicitListElement() throws IOException {
+        final KeyTree.Node element = this.explicitListElement;
+        if (element == null || this.explicitBlock == null) {
+            return;
+        }
+        // The list elements of the line, also nested (- - ? |), from the outermost to the innermost
+        final List<KeyTree.Node> elements = this.explicitLineElements != null && !this.explicitLineElements.isEmpty()
+                && this.explicitLineElements.get(0) == element ? this.explicitLineElements : Collections.singletonList(element);
+        KeyTree.Node commentNode = null;
+        for (final KeyTree.Node lineElement : elements) {
+            commentNode = this.getNode(lineElement.getPath());
+            if (commentNode == null && lineElement.getName() != null) {
+                commentNode = this.getNode(lineElement.getPathWithName());
+            }
+            this.appendBlockComment(getComment(commentNode, lineElement.getIndentation()));
+        }
+
+        // The side comment of the innermost list element
+        final String sideComment = commentNode != null ? commentNode.getSideComment() : null;
+        if (sideComment != null && !sideComment.isEmpty()) {
+            // Only the first line, the lines below would be content of the block scalar
+            final String sideCommentLine = StringUtils.splitNewLines(sideComment, 2)[0];
+            final String lines = this.explicitBlock.toString();
+            final int firstLineEnd = lines.indexOf('\n');
+            final StringWriter explicitBlock = new StringWriter();
+            explicitBlock.write(firstLineEnd >= 0 ? lines.substring(0, firstLineEnd) : lines);
+            if (!sideCommentLine.isEmpty() && !isSpace(sideCommentLine.charAt(0))) {
+                explicitBlock.write(' ');
+            }
+            explicitBlock.write(sideCommentLine);
+            if (firstLineEnd >= 0) {
+                explicitBlock.write(lines.substring(firstLineEnd));
+            }
+            this.explicitBlock = explicitBlock;
+        }
+    }
+
+    /**
+     * Write the line that starts the value of an explicit key (<code>: key: value</code> or <code>: - value</code>),
+     * with the comments of the explicit key and the comments of the content of its value in the line.
+     * <p>The first key or list element of the value shares its line with the <code>:</code> of the explicit key,
+     * so if they have block comments or the explicit key has a side comment
+     * the content is written in the next line, below the <code>:</code> line with the side comment of the explicit key.</p>
+     *
+     * @param node the node of the value content in the line
+     * @throws IOException if any problem arise while writing
+     */
+    protected void appendExplicitValue(final KeyTree.Node node) throws IOException {
+        final KeyTree.Node explicitNode = this.explicitValueNode;
+        final String line = this.currentLine; // the : line, also after the lines of a multiline explicit key
+        final int column = this.explicitValueStart;
+
+        // The block comment of the explicit key, above its lines
+        final KeyTree.Node explicitCommentNode = this.getNode(explicitNode.getPath());
+        final String explicitSideComment = getSideComment(explicitCommentNode, explicitNode.getIndentation());
+        this.appendBlockComment(getComment(explicitCommentNode, explicitNode.getIndentation()));
+        if (this.explicitBlock != null) {
+            this.writer.write(this.explicitBlock.toString());
+            this.writer.write('\n');
+            this.explicitBlock = null;
+        }
+
+        // The block comments of the value content in the line
+        this.getCommentNode(node);
+        final BufferedWriter writer = this.writer;
+        final StringWriter contentComments = new StringWriter();
+        this.writer = new BufferedWriter(contentComments);
+        try {
+            this.appendBlockComment();
+            this.writer.flush();
+        } finally {
+            this.writer = writer;
+        }
+
+        if (contentComments.getBuffer().length() > 0 || explicitSideComment != null) {
+            final String valueIndicator = line.substring(0, column).replaceFirst("\\s+$", ""); // :
+            this.writer.write(valueIndicator);
+            if (explicitSideComment != null) {
+                if (!isSpace(explicitSideComment.charAt(0))) {
+                    this.writer.write(' ');
+                }
+                this.writer.write(explicitSideComment);
+            }
+            this.writer.write('\n');
+            this.writer.write(contentComments.toString());
+            this.writer.write(StringUtils.indentation(column));
+            this.writer.write(line.substring(column));
+        } else {
+            this.writer.write(line);
+        }
+
+        this.appendSideComment();
     }
 
     protected void checkFirstListMapElement(final KeyTree.Node commentNode, final KeyTree.Node readerNode) {
@@ -362,6 +481,8 @@ public class YamlCommentDumper extends YamlCommentReader {
         if (sideComment != null && !sideComment.isEmpty()) {
             if (this.isLiteral) {
                 this.appendSideCommentLiteral(sideComment);
+            } else if (this.plainScalarNode != null) {
+                this.appendSideCommentPlain(sideComment);
             } else {
                 this.writer.write(sideComment);
             }
@@ -402,6 +523,25 @@ public class YamlCommentDumper extends YamlCommentReader {
             }
         }
         return line.append(below).toString();
+    }
+
+    /**
+     * Append the side comment of a plain scalar value after its last line,
+     * because it may continue in the next lines (a long value split by the dumper).
+     *
+     * @param sideComment the side comment
+     * @throws IOException if any problem arise while reading or writing
+     */
+    protected void appendSideCommentPlain(final String sideComment) throws IOException {
+        while (this.nextLine() && this.isPlainContinuation) {
+            this.writer.write('\n');
+            this.writer.write(this.currentLine);
+        }
+
+        this.writer.write(sideComment);
+
+        // The line read after the plain scalar is processed next
+        this.lineAhead = this.stage != ReaderStage.END_OF_FILE;
     }
 
     protected void appendSideCommentLiteral(final String sideComment) throws IOException {
