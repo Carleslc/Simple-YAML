@@ -14,6 +14,8 @@ import org.simpleyaml.utils.Validate;
 
 import java.io.*;
 import java.nio.file.Files;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * An implementation of {@link Configuration} which saves the configuration in Yaml.
@@ -120,7 +122,7 @@ public class YamlConfiguration extends FileConfiguration {
      * leaving only settings and defaults, and the new values will be loaded
      * from the given stream.
      * <p>
-     * If the file cannot be loaded for any reason, an exception will be thrown.
+     * If the file cannot be loaded for any reason, an exception will be thrown and the previous values are kept.
      *
      * @param  readerSupplier                a function providing the reader to load from (new instance)
      * @throws IOException                   Thrown when underlying reader throws an IOException.
@@ -132,7 +134,20 @@ public class YamlConfiguration extends FileConfiguration {
 
         this.loadHeader(readerSupplier.get());
 
-        this.yamlImplementation.load(readerSupplier, this);
+        final Map<String, Object> previousValues = new LinkedHashMap<>(this.map);
+        boolean loaded = false;
+
+        this.map.clear();
+
+        try {
+            this.yamlImplementation.load(readerSupplier, this);
+            loaded = true;
+        } finally {
+            if (!loaded) {
+                this.map.clear();
+                this.map.putAll(previousValues);
+            }
+        }
     }
 
     protected void loadHeader(final Reader reader) throws IOException {

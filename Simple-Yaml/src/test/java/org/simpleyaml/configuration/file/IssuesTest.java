@@ -13,6 +13,8 @@ import org.simpleyaml.configuration.comments.format.YamlCommentFormatterConfigur
 import org.simpleyaml.configuration.implementation.SimpleYamlImplementation;
 import org.simpleyaml.configuration.implementation.api.QuoteStyle;
 import org.simpleyaml.configuration.implementation.api.QuoteValue;
+import org.simpleyaml.configuration.implementation.snakeyaml.SnakeYamlImplementation;
+import org.simpleyaml.exceptions.InvalidConfigurationException;
 import org.simpleyaml.utils.StringUtils;
 import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.LoaderOptions;
@@ -599,5 +601,53 @@ class IssuesTest {
         yamlFile.set("key", 1);
         yamlFile.setComment("key", "comment");
         assertEquals("# comment\nkey: 1\n", yamlFile.saveToString());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,false", "false,true", "true,false", "true,true"})
+    void loadRemovesPreviousValues(final boolean snakeYaml, final boolean withComments) throws IOException {
+        final File file = this.dir.resolve("reload.yml").toFile();
+        final String content = "# Comment\nkept: 1\nsection:\n  a: 1\n";
+        Files.write(file.toPath(), content.getBytes(StandardCharsets.UTF_8));
+
+        final YamlFile yamlFile = snakeYaml ? new YamlFile(new SnakeYamlImplementation()) : new YamlFile();
+        yamlFile.setConfigurationFile(file);
+        yamlFile.options().useComments(withComments).indent(4);
+        yamlFile.addDefault("default", true);
+        yamlFile.load();
+
+        yamlFile.set("kept", 2);
+        yamlFile.set("added", 1);
+        yamlFile.set("section.b", 1);
+        yamlFile.set("new.section", 1);
+        yamlFile.load();
+
+        assertEquals(1, yamlFile.getInt("kept"));
+        assertFalse(yamlFile.contains("added"));
+        assertFalse(yamlFile.contains("section.b"));
+        assertFalse(yamlFile.contains("new"));
+
+        // Settings and defaults are kept
+        assertTrue(yamlFile.getBoolean("default"));
+        assertEquals(4, yamlFile.options().indent());
+        assertEquals("default: true\n" + (withComments ? "# Comment\n" : "") + "kept: 1\nsection:\n    a: 1\n", yamlFile.saveToString());
+
+        yamlFile.loadFromString("");
+        assertTrue(yamlFile.isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void failedLoadKeepsPreviousValues(final boolean snakeYaml) throws IOException {
+        final YamlFile yamlFile = snakeYaml ? new YamlFile(new SnakeYamlImplementation()) : new YamlFile();
+        yamlFile.loadFromString("section:\n  a: 1\nlist: [1, 2]\n");
+        yamlFile.set("added", 1);
+
+        for (final String invalid : new String[]{"section: {a: 2", "- not\n- a map\n", "scalar", "new: 1\ninvalid: !!java.util.UUID x\n"}) {
+            assertThrows(InvalidConfigurationException.class, () -> yamlFile.loadFromString(invalid), invalid);
+            assertEquals("section:\n  a: 1\nlist:\n  - 1\n  - 2\nadded: 1\n", yamlFile.dump(), invalid);
+        }
+        assertThrows(IOException.class, () -> yamlFile.load(new File(this.dir.toFile(), "missing.yml")));
+        assertEquals(1, yamlFile.getInt("section.a"));
     }
 }
