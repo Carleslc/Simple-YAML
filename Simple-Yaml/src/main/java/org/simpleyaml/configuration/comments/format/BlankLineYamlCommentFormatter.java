@@ -26,12 +26,7 @@ public class BlankLineYamlCommentFormatter extends YamlCommentFormatter {
     @Override
     public String dump(final String comment, final CommentType type, final KeyTree.Node node) {
         if (type == CommentType.SIDE) {
-            final String defaultPrefixFirst = sideFormatter.prefixFirst();
-            final String blankLineSideFirstPrefix = '\n' + StringUtils.stripIndentation(defaultPrefixFirst);
-            sideFormatter.prefix(blankLineSideFirstPrefix, sideFormatter.prefixMultiline());
-            final String dump = super.dump(comment, type, node);
-            sideFormatter.prefix(defaultPrefixFirst, sideFormatter.prefixMultiline());
-            return dump;
+            return super.dump(comment, type, node, '\n' + StringUtils.stripIndentation(this.sideFormatter.prefixFirst()));
         }
         return super.dump(comment, type, node);
     }

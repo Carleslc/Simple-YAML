@@ -24,19 +24,8 @@ public class PrettyYamlCommentFormatter extends YamlCommentFormatter {
     @Override
     public String dump(final String comment, final CommentType type, final KeyTree.Node node) {
         if (type == CommentType.BLOCK && node != null && node.getIndentation() == 0 && !node.isFirstNode()) { // Block comment for root keys except the first key
-            final YamlCommentFormatterConfiguration blockCommentFormatterConfiguration = this.formatterConfiguration(CommentType.BLOCK);
-            final String defaultPrefixFirst = blockCommentFormatterConfiguration.prefixFirst();
-            final String defaultPrefixMultiline = blockCommentFormatterConfiguration.prefixMultiline();
-
             // Prepend default first prefix with a blank line
-            blockCommentFormatterConfiguration.prefix('\n' + defaultPrefixFirst, defaultPrefixMultiline);
-
-            final String dump = super.dump(comment, type, node);
-
-            // Reset first prefix to default
-            blockCommentFormatterConfiguration.prefix(defaultPrefixFirst, defaultPrefixMultiline);
-
-            return dump;
+            return super.dump(comment, type, node, '\n' + this.blockFormatter.prefixFirst());
         }
         return super.dump(comment, type, node);
     }

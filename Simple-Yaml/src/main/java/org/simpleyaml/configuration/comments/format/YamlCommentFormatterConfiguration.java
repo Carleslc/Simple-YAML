@@ -73,6 +73,13 @@ public class YamlCommentFormatterConfiguration extends CommentFormatterConfigura
         return this.trim;
     }
 
+    final void copy(final YamlCommentFormatterConfiguration other) {
+        super.prefix(other.prefixFirst(), other.prefixMultiline());
+        super.suffix(other.suffixLast(null), other.suffixMultiline(null));
+        this.stripPrefix = other.stripPrefix;
+        this.trim = other.trim;
+    }
+
     protected void checkCommentPrefix(final String commentPrefix) {
         Validate.notNull(commentPrefix, "Comment prefix cannot be null");
 

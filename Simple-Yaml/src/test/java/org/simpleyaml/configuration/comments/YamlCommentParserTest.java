@@ -4,7 +4,6 @@ import org.hamcrest.MatcherAssert;
 import org.hamcrest.core.IsEqual;
 import org.hamcrest.core.IsNull;
 import org.junit.jupiter.api.Test;
-import org.simpleyaml.configuration.comments.format.YamlCommentFormat;
 import org.simpleyaml.configuration.file.YamlConfiguration;
 import org.simpleyaml.configuration.file.YamlConfigurationOptions;
 import org.simpleyaml.configuration.file.YamlFile;
@@ -341,8 +340,6 @@ final class YamlCommentParserTest {
                 parser.getComment("test-section"),
                 new IsEqual<>("\ntest-section # comment # character\n  - multiline comment # character ")
         );
-
-        YamlCommentFormat.reset();
     }
 
     @Test

@@ -632,7 +632,7 @@ class YamlFileTest {
         MatcherAssert.assertThat(
                 "Couldn't get the default comment formatter correctly!",
                 yamlFile.options().commentFormatter(),
-                new IsSame<>(YamlCommentFormat.DEFAULT.commentFormatter())
+                new IsEqual<>(YamlCommentFormat.DEFAULT.commentFormatter())
         );
 
         yamlFile.path("first").set(1).comment("1");

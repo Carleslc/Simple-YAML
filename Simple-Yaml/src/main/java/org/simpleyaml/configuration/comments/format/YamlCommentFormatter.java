@@ -84,6 +84,19 @@ public class YamlCommentFormatter implements CommentFormatter {
 
     @Override
     public String dump(final String comment, final CommentType type, final KeyTree.Node node) {
+        return this.dump(comment, type, node, this.formatterConfiguration(type).prefixFirst());
+    }
+
+    /**
+     * Dump a comment using other prefix for its first line, without changing the configuration of this formatter.
+     *
+     * @param comment the comment to dump
+     * @param type the comment type
+     * @param node the comment node
+     * @param prefixFirst the prefix for the first line of the comment
+     * @return the comment with the format applied
+     */
+    protected String dump(final String comment, final CommentType type, final KeyTree.Node node, final String prefixFirst) {
         final YamlCommentFormatterConfiguration formatterConfiguration = this.formatterConfiguration(type);
 
         String prefix = null;
@@ -98,7 +111,7 @@ public class YamlCommentFormatter implements CommentFormatter {
                     prefixMultiline = "";
                 }
             } else {
-                prefix = formatterConfiguration.prefixFirst();
+                prefix = prefixFirst;
                 prefixMultiline = formatterConfiguration.prefixMultiline();
             }
         }
@@ -120,6 +133,15 @@ public class YamlCommentFormatter implements CommentFormatter {
 
     public final YamlCommentFormatterConfiguration formatterConfiguration(final CommentType type) {
         return type == CommentType.BLOCK ? this.blockFormatter : this.sideFormatter;
+    }
+
+    /**
+     * Copy the configuration of other formatter, so later changes to one of them do not affect the other.
+     */
+    final YamlCommentFormatter copyConfiguration(final YamlCommentFormatter other) {
+        this.blockFormatter.copy(other.blockFormatter);
+        this.sideFormatter.copy(other.sideFormatter);
+        return this;
     }
 
     /**

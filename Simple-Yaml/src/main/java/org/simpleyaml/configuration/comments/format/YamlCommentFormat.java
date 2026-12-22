@@ -55,30 +55,49 @@ public enum YamlCommentFormat {
      */
     RAW (() -> new YamlCommentFormatter().stripPrefix(false).trim(false));
 
-    private YamlCommentFormatter yamlCommentFormatter;
+    private volatile YamlCommentFormatter yamlCommentFormatter;
     private final YamlCommentFormatterFactory yamlCommentFormatterFactory;
 
     YamlCommentFormat(final YamlCommentFormatterFactory yamlCommentFormatterFactory) {
         this.yamlCommentFormatterFactory = yamlCommentFormatterFactory;
+        this.buildCommentFormatter();
     }
 
+    /**
+     * Get the formatter shared by everything that uses this format.
+     * <p/>
+     * Changes to this formatter apply to the files that start using this format later.
+     * To change the format of a single file use {@link org.simpleyaml.configuration.file.YamlConfigurationOptions#commentFormatter()}.
+     *
+     * @return the shared formatter
+     * @see #newCommentFormatter()
+     * @see #reset()
+     */
     public YamlCommentFormatter commentFormatter() {
-        if (this.yamlCommentFormatter == null) {
-            this.buildCommentFormatter();
-        }
         return this.yamlCommentFormatter;
+    }
+
+    /**
+     * Create a formatter with this format, including the changes made to the shared {@link #commentFormatter()}.
+     * <p/>
+     * Changes to the new formatter do not affect other files.
+     *
+     * @return a new formatter
+     */
+    public YamlCommentFormatter newCommentFormatter() {
+        return this.yamlCommentFormatterFactory.commentFormatter().copyConfiguration(this.yamlCommentFormatter);
     }
 
     private void buildCommentFormatter() {
         this.yamlCommentFormatter = this.yamlCommentFormatterFactory.commentFormatter();
     }
 
+    /**
+     * Discard the changes made to the shared formatters ({@link #commentFormatter()}).
+     */
     public static void reset() {
-        // Rebuild formatters to reset any changes
         for (YamlCommentFormat format : values()) {
-            if (format.yamlCommentFormatter != null) {
-                format.buildCommentFormatter();
-            }
+            format.buildCommentFormatter();
         }
     }
 

@@ -142,12 +142,14 @@ public class YamlConfigurationOptions extends FileConfigurationOptions {
      * Gets the comment formatter used to format comments.
      * <p/>
      * The default comment formatter is {@link YamlCommentFormat#DEFAULT}, which comment prefix is "# ", i.e. a # followed by a space.
+     * <p/>
+     * Changes to the default formatter only affect this configuration.
      *
      * @return the comment formatter
      */
     public YamlCommentFormatter commentFormatter() {
         if (this.commentFormatter == null) {
-            this.commentFormatter = YamlCommentFormat.DEFAULT.commentFormatter();
+            this.commentFormatter = YamlCommentFormat.DEFAULT.newCommentFormatter();
         }
         return this.commentFormatter;
     }

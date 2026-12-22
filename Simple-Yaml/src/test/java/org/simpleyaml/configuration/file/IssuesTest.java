@@ -1,10 +1,10 @@
 package org.simpleyaml.configuration.file;
 
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.simpleyaml.configuration.comments.CommentType;
 import org.simpleyaml.configuration.comments.format.YamlCommentFormat;
@@ -23,6 +23,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -33,12 +37,6 @@ class IssuesTest {
 
     @TempDir
     Path dir;
-
-    @AfterEach
-    void resetCommentFormat() {
-        // The comment formatter of the options is shared by all files (YamlCommentFormat.DEFAULT)
-        YamlCommentFormat.reset();
-    }
 
     private static YamlFile load(final String content) throws IOException {
         return YamlFile.loadConfigurationFromString(content, true);
@@ -524,5 +522,82 @@ class IssuesTest {
 
         final String saved = yamlFile.saveToString();
         assertEquals(saved, load(saved).saveToString());
+    }
+
+    @ParameterizedTest
+    @EnumSource(YamlCommentFormat.class)
+    void commentFormatsAreThreadSafe(final YamlCommentFormat format) throws Exception {
+        final Callable<String> save = () -> {
+            final YamlFile yamlFile = new YamlFile();
+            yamlFile.setCommentFormat(format);
+            for (int i = 0; i < 20; i++) {
+                yamlFile.set("key" + i + ".child", i);
+                yamlFile.setComment("key" + i, "block");
+                yamlFile.setComment("key" + i + ".child", "side", CommentType.SIDE);
+                // The formatter used for a single comment is shared by all the files
+                yamlFile.setComment("key" + i + ".child", "child", format);
+                yamlFile.set("other" + i, i);
+                yamlFile.setComment("other" + i, "block", format);
+                yamlFile.setComment("other" + i, "side", CommentType.SIDE, format);
+            }
+            return yamlFile.saveToString();
+        };
+        final String expected = save.call();
+
+        final ExecutorService executor = Executors.newFixedThreadPool(8);
+        try {
+            for (final Future<String> saved : executor.invokeAll(Collections.nCopies(400, save))) {
+                assertEquals(expected, saved.get());
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+        assertEquals(expected, save.call(), "The format changed after using it");
+    }
+
+    @Test
+    void commentFormatterIsNotSharedBetweenFiles() throws IOException {
+        for (final YamlCommentFormat format : YamlCommentFormat.values()) {
+            final YamlFile custom = new YamlFile();
+            final YamlFile other = new YamlFile();
+            if (format != YamlCommentFormat.DEFAULT) {
+                custom.setCommentFormat(format);
+                other.setCommentFormat(format);
+            }
+            assertEquals(format.commentFormatter(), custom.options().commentFormatter());
+            assertSame(custom.options().commentFormatter(), custom.options().commentFormatter());
+            assertNotSame(format.commentFormatter(), custom.options().commentFormatter());
+
+            custom.options().commentFormatter().stripPrefix(false).trim(false);
+            custom.options().commentFormatter().blockFormatter().prefix("## ").suffix("\n##");
+            custom.options().commentFormatter().sideFormatter().prefix("  ## ");
+
+            for (final YamlFile yamlFile : new YamlFile[]{custom, other}) {
+                yamlFile.set("key", 1);
+                yamlFile.setComment("key", "block");
+                yamlFile.setComment("key", "side", CommentType.SIDE);
+            }
+            assertTrue(custom.saveToString().startsWith("## block\n##\nkey: 1"), custom.saveToString());
+            assertFalse(other.saveToString().contains("##"), other.saveToString());
+        }
+    }
+
+    @Test
+    void changesToASharedFormatApplyToNewFiles() throws IOException {
+        try {
+            YamlCommentFormat.DEFAULT.commentFormatter().blockFormatter().prefix("#~ ").suffix("\n#~");
+
+            final YamlFile yamlFile = new YamlFile();
+            yamlFile.set("key", 1);
+            yamlFile.setComment("key", "comment");
+            assertEquals("#~ comment\n#~\nkey: 1\n", yamlFile.saveToString());
+        } finally {
+            YamlCommentFormat.reset();
+        }
+
+        final YamlFile yamlFile = new YamlFile();
+        yamlFile.set("key", 1);
+        yamlFile.setComment("key", "comment");
+        assertEquals("# comment\nkey: 1\n", yamlFile.saveToString());
     }
 }

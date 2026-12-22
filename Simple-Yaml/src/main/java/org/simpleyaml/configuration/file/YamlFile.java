@@ -370,7 +370,7 @@ public class YamlFile extends YamlConfiguration implements Commentable {
      */
     public void setCommentFormat(final YamlCommentFormat yamlCommentFormat) {
         Validate.notNull(yamlCommentFormat, "yamlCommentFormat cannot be null!");
-        this.setCommentFormat(yamlCommentFormat.commentFormatter());
+        this.setCommentFormat(yamlCommentFormat.newCommentFormatter());
     }
 
     /**
