@@ -280,13 +280,25 @@ public class MemorySection implements ConfigurationSection {
         Object section = this;
         while ((i1 = StringUtils.firstSeparatorIndex(path, separator, i2 = i1 + 1)) != -1) {
             final String node = path.substring(i2, i1);
-            final Object subSection = this.getSection(section, node, true);
+            // There is no need to create the missing sections to remove a value
+            final Object subSection = this.getSection(section, node, value != null);
+            if (subSection == null && value == null) {
+                return;
+            }
             if (subSection == null) {
                 if (section instanceof ConfigurationSection) {
                     section = ((ConfigurationSection) section).createSection(node);
+                } else if (section instanceof Map) {
+                    final Map<?, ?> map = new LinkedHashMap<>();
+                    put((Map<?, ?>) section, node, map);
+                    section = map;
                 } else {
                     return;
                 }
+            } else if (subSection instanceof Map && section instanceof MemorySection && !((MemorySection) section).map.containsKey(node)) {
+                // This map belongs to the defaults, so the value is written in a copy
+                IndexedPath.write(this, path, value);
+                return;
             } else {
                 section = subSection;
             }
@@ -410,7 +422,7 @@ public class MemorySection implements ConfigurationSection {
         return isSection(section) ? section : null;
     }
 
-    private static boolean isSection(Object section) {
+    static boolean isSection(Object section) {
         return section instanceof ConfigurationSection || section instanceof ConfigurationSerializable || section instanceof Map;
     }
 

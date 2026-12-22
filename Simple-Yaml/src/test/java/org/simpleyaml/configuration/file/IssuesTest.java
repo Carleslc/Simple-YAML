@@ -681,4 +681,80 @@ class IssuesTest {
         yamlFile.getConfigurationSection("a.b").set("f", 7);
         assertEquals("key: 1\na:\n  b:\n    d: 5\n    f: 7\n  section:\n    e: 6\n", yamlFile.saveToString());
     }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void writingInsideDefaultMapsKeepsTheDefaults(final boolean copyDefaults) throws IOException {
+        for (final String path : new String[]{"map", "section.map"}) {
+            final Map<String, Object> inner = new LinkedHashMap<>(Collections.singletonMap("a", 1));
+            final Map<String, Object> map = new LinkedHashMap<>();
+            map.put("x", 1);
+            map.put("inner", inner);
+
+            final YamlFile yamlFile = new YamlFile();
+            yamlFile.addDefault(path, map);
+            yamlFile.options().copyDefaults(copyDefaults);
+
+            yamlFile.set(path + ".missing", null);
+            yamlFile.set(path + ".missing.key", null);
+            assertTrue(yamlFile.isEmpty());
+
+            yamlFile.set(path + ".y", 2);
+            yamlFile.set(path + ".inner.b", 3);
+            yamlFile.set(path + ".new.key", 4);
+            yamlFile.set(path + ".x", null);
+
+            assertEquals("{x=1, inner={a=1}}", map.toString());
+            assertEquals("{inner={a=1, b=3}, y=2, new={key=4}}", yamlFile.get(path).toString());
+
+            final YamlFile saved = load(yamlFile.saveToString());
+            assertFalse(saved.contains(path + ".x"));
+            assertEquals(1, saved.getInt(path + ".inner.a"));
+            assertEquals(3, saved.getInt(path + ".inner.b"));
+            assertEquals(2, saved.getInt(path + ".y"));
+            assertEquals(4, saved.getInt(path + ".new.key"));
+        }
+    }
+
+    @Test
+    void removingADefaultMapKeyDoesNotChangeTheDefaults() throws IOException {
+        final YamlFile yamlFile = new YamlFile();
+        yamlFile.addDefault("section.map", new LinkedHashMap<>(Collections.singletonMap("x", 1)));
+        yamlFile.addDefault("section.map.y", 2);
+        yamlFile.options().copyDefaults(false);
+
+        yamlFile.set("section.map.x", null);
+
+        assertEquals("section:\n  map:\n    y: 2\n", yamlFile.saveToString());
+        assertEquals("{x=1, y=2}", yamlFile.getDefaults().get("section.map").toString());
+    }
+
+    @Test
+    void newKeysInsideMaps() throws IOException {
+        final YamlFile yamlFile = new YamlFile();
+        yamlFile.set("map", new LinkedHashMap<>(Collections.singletonMap("x", 1)));
+        yamlFile.set("list", new ArrayList<>(Collections.singletonList(new LinkedHashMap<>(Collections.singletonMap("x", 1)))));
+
+        yamlFile.set("map.a.b.c", 2);
+        yamlFile.set("list[0].a.b.c", 3);
+        yamlFile.set("list[1].a.b", 4); // out of bounds
+        yamlFile.set("map.missing.key", null);
+        yamlFile.set("list[0].missing.key", null);
+
+        assertEquals("{x=1, a={b={c=2}}}", yamlFile.get("map").toString());
+        assertEquals("[{x=1, a={b={c=3}}}]", yamlFile.getList("list").toString());
+        assertEquals(2, load(yamlFile.saveToString()).getInt("map.a.b.c"));
+    }
+
+    @Test
+    void removingAMissingKeyDoesNotCreateSections() throws IOException {
+        final YamlFile yamlFile = load("key: 1\nsection:\n  a: 1\n");
+        yamlFile.addDefault("default.a.b", 1);
+        yamlFile.options().copyDefaults(false);
+
+        for (final String path : new String[]{"missing", "missing.a", "missing.a.b", "section.b.c", "key.a", "default.a.b", "default.c.d"}) {
+            yamlFile.set(path, null);
+            assertEquals("key: 1\nsection:\n  a: 1\n", yamlFile.saveToString(), path);
+        }
+    }
 }

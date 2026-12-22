@@ -15,6 +15,15 @@ final class IndexedPath {
      * Return false for ordinary paths (including keys with literal brackets).
      */
     static boolean set(final MemorySection root, final String path, final Object value) {
+        return set(root, path, value, false);
+    }
+
+    /** Write any path, copying the default maps it goes through instead of changing them. */
+    static void write(final MemorySection root, final String path, final Object value) {
+        set(root, path, value, true);
+    }
+
+    private static boolean set(final MemorySection root, final String path, final Object value, final boolean ordinary) {
         final char separator = root.getRoot().options().pathSeparator();
         final Deque<Object> steps = new ArrayDeque<>();
         boolean indexed = false;
@@ -42,7 +51,7 @@ final class IndexedPath {
             start = end + 1;
         } while (end >= 0);
 
-        if (indexed) {
+        if (indexed || ordinary) {
             write(root, steps, value);
         }
         return indexed;
@@ -87,7 +96,16 @@ final class IndexedPath {
         }
         if (container instanceof Map) {
             final Map<?, ?> map = (Map<?, ?>) container;
-            return steps.isEmpty() ? MemorySection.put(map, key, value) : write(map.get(key), steps, value);
+            if (steps.isEmpty()) {
+                return MemorySection.put(map, key, value);
+            }
+            final Object child = map.get(key);
+            if (!indexed && value != null && steps.peek() instanceof String && !MemorySection.isSection(child)) {
+                // Add the missing map, as it is done with the sections
+                final Map<Object, Object> created = new LinkedHashMap<>();
+                return write(created, steps, value) && MemorySection.put(map, key, created);
+            }
+            return write(child, steps, value);
         }
         return false;
     }
