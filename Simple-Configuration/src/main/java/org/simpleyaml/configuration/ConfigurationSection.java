@@ -323,6 +323,26 @@ public interface ConfigurationSection {
     }
 
     /**
+     * Checks if the specified path is a constant of the enum.
+     * <p>
+     * If the path exists but is not a constant of the enum, this will return
+     * false. If the path does not exist, this will return false. If the path
+     * does not exist but a default value has been specified, this will check
+     * if that default value is a constant of the enum and return
+     * appropriately.
+     * <p>
+     * See {@link #getEnum(String, Class, Enum)} for how the constant is found.
+     *
+     * @param path  Path of the enum constant to check.
+     * @param clazz Class of the enum.
+     * @param <T>   Type of the enum.
+     * @return Whether or not the specified path is a constant of the enum.
+     */
+    default <T extends Enum<T>> boolean isEnum(final String path, final Class<T> clazz) {
+        return StringUtils.parseEnum(this.get(path), clazz) != null;
+    }
+
+    /**
      * Gets the requested int by path.
      * <p>
      * If the int does not exist but a default value has been specified, this

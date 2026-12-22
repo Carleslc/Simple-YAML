@@ -501,6 +501,33 @@ class YamlConfigurationTest {
     }
 
     @Test
+    void isEnum() throws Exception {
+        final YamlConfiguration configuration = new YamlConfiguration();
+        configuration.loadFromString("exact: VERY_SLOW\ndash: very-slow\nlowercase: lower\n" +
+                "boolean: on\ninvalid: nope\nsection:\n  mode: fast\n");
+        configuration.set("constant", Mode.FAST);
+
+        for (final String path : Arrays.asList("exact", "dash", "lowercase", "section.mode", "constant")) {
+            assertIsEnum(configuration, path, true);
+        }
+        for (final String path : Arrays.asList("boolean", "invalid", "section", "missing")) {
+            assertIsEnum(configuration, path, false);
+        }
+
+        configuration.addDefault("missing", "very slow");
+        configuration.addDefault("invalid", Mode.FAST);
+        configuration.addDefault("invalidDefault", "nope");
+        assertIsEnum(configuration, "missing", true);
+        assertIsEnum(configuration, "invalid", false); // the value is checked, not its default
+        assertIsEnum(configuration, "invalidDefault", false);
+    }
+
+    private static void assertIsEnum(final YamlConfiguration configuration, final String path, final boolean expected) {
+        MatcherAssert.assertThat("Wrong isEnum for " + path,
+                configuration.isEnum(path, Mode.class), new IsEqual<>(expected));
+    }
+
+    @Test
     void getEnumIgnoresLocale() {
         final Locale locale = Locale.getDefault();
         try {
