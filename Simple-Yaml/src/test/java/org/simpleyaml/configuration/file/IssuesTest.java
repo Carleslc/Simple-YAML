@@ -650,4 +650,35 @@ class IssuesTest {
         assertThrows(IOException.class, () -> yamlFile.load(new File(this.dir.toFile(), "missing.yml")));
         assertEquals(1, yamlFile.getInt("section.a"));
     }
+
+    @Test
+    void readingDefaultsDoesNotCreateSections() throws IOException {
+        final YamlFile yamlFile = load("key: 1\n");
+        yamlFile.addDefault("a.b.c", 2);
+        yamlFile.addDefault("a.list", Arrays.asList("x", "y"));
+        yamlFile.options().copyDefaults(false);
+
+        assertEquals(2, yamlFile.getInt("a.b.c"));
+        assertEquals(3, yamlFile.getInt("a.b.other", 3));
+        assertEquals(4, yamlFile.get("a.b.c", 4));
+        assertEquals("y", yamlFile.getString("a.list[1]"));
+        assertEquals(Arrays.asList("x", "y"), yamlFile.getStringList("a.list"));
+        assertTrue(yamlFile.contains("a.b.c"));
+        assertTrue(yamlFile.isConfigurationSection("a.b"));
+        assertFalse(yamlFile.isSet("a.b.c"));
+        assertFalse(yamlFile.isSet("a"));
+
+        assertEquals(Collections.singleton("key"), yamlFile.getKeys(true));
+        assertEquals("key: 1\n", yamlFile.saveToString());
+
+        // Writing still creates the sections
+        yamlFile.set("a.b.d", 5);
+        assertEquals(2, yamlFile.getInt("a.b.c"));
+        assertEquals(5, yamlFile.getInt("a.b.d"));
+        assertEquals("key: 1\na:\n  b:\n    d: 5\n", yamlFile.saveToString());
+
+        yamlFile.createSection("a.section").set("e", 6);
+        yamlFile.getConfigurationSection("a.b").set("f", 7);
+        assertEquals("key: 1\na:\n  b:\n    d: 5\n    f: 7\n  section:\n    e: 6\n", yamlFile.saveToString());
+    }
 }

@@ -249,7 +249,7 @@ public class MemorySection implements ConfigurationSection {
         Object section = this;
         while ((i1 = StringUtils.firstSeparatorIndex(path, separator, i2 = i1 + 1)) != -1) {
             final String node = path.substring(i2, i1);
-            section = this.getSection(section, node);
+            section = this.getSection(section, node, false);
             if (section == null) {
                 return def;
             }
@@ -280,7 +280,7 @@ public class MemorySection implements ConfigurationSection {
         Object section = this;
         while ((i1 = StringUtils.firstSeparatorIndex(path, separator, i2 = i1 + 1)) != -1) {
             final String node = path.substring(i2, i1);
-            final Object subSection = this.getSection(section, node);
+            final Object subSection = this.getSection(section, node, true);
             if (subSection == null) {
                 if (section instanceof ConfigurationSection) {
                     section = ((ConfigurationSection) section).createSection(node);
@@ -312,7 +312,7 @@ public class MemorySection implements ConfigurationSection {
         Object section = this;
         while ((i1 = StringUtils.firstSeparatorIndex(path, separator, i2 = i1 + 1)) != -1) {
             final String node = path.substring(i2, i1);
-            final Object subSection = this.getSection(section, node);
+            final Object subSection = this.getSection(section, node, true);
             if (subSection == null) {
                 if (section instanceof ConfigurationSection) {
                     section = ((ConfigurationSection) section).createSection(node);
@@ -395,12 +395,12 @@ public class MemorySection implements ConfigurationSection {
         return true;
     }
 
-    private Object getSection(final Object parent, final String node) {
+    private Object getSection(final Object parent, final String node, final boolean create) {
         Matcher listIndex = StringUtils.LIST_INDEX.matcher(node);
 
         if (!listIndex.matches()) {
             // Not indexed
-            return findSection(parent, node);
+            return findSection(parent, node, create);
         }
 
         // Indexed
@@ -414,14 +414,15 @@ public class MemorySection implements ConfigurationSection {
         return section instanceof ConfigurationSection || section instanceof ConfigurationSerializable || section instanceof Map;
     }
 
-    private static Object findSection(Object section, final String node) {
+    private static Object findSection(Object section, final String node, final boolean create) {
         if (section instanceof ConfigurationSection) {
             final ConfigurationSection configurationSection = (ConfigurationSection) section;
             section = configurationSection.get(node, null);
             if (section == null && configurationSection instanceof MemorySection) {
                 section = ((MemorySection) configurationSection).getDefault(node);
                 if (section instanceof ConfigurationSection) {
-                    section = configurationSection.createSection(node);
+                    // A read must not add the section, so it uses a detached one to find the defaults inside it
+                    section = create ? configurationSection.createSection(node) : new MemorySection(configurationSection, node);
                 }
             }
         } else if (section instanceof Map) {
