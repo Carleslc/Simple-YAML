@@ -1,6 +1,7 @@
 package org.simpleyaml.utils;
 
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.regex.Pattern;
 
 public final class StringUtils {
@@ -186,4 +187,35 @@ public final class StringUtils {
             return null;
         }
     }
+
+    /**
+     * Finds an enum constant by its exact name, or else by its conventional name
+     * (upper case with underscores instead of dashes and spaces).
+     * @param value the enum constant or its name
+     * @param clazz the enum class
+     * @param <T> the enum type
+     * @return the enum constant or null if the value is not a constant of the enum
+     */
+    public static <T extends Enum<T>> T parseEnum(final Object value, final Class<T> clazz) {
+        Validate.notNull(clazz, "Enum class cannot be null");
+
+        if (value == null || clazz.isInstance(value)) {
+            return clazz.cast(value);
+        }
+
+        final String name = value.toString().trim();
+        final String conventionalName = name.toUpperCase(Locale.ROOT).replace('-', '_').replace(' ', '_');
+
+        T constant = null;
+        for (final T enumConstant : clazz.getEnumConstants()) {
+            if (enumConstant.name().equals(name)) {
+                return enumConstant;
+            }
+            if (enumConstant.name().equals(conventionalName)) {
+                constant = enumConstant;
+            }
+        }
+        return constant;
+    }
+
 }

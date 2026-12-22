@@ -29,6 +29,7 @@ public class SnakeYamlRepresenter extends Representer {
         this.multiRepresenters.put(ConfigurationSection.class, new RepresentConfigurationSection());
         this.multiRepresenters.put(ConfigurationSerializable.class, new RepresentConfigurationSerializable());
         this.multiRepresenters.put(QuoteValue.class, new RepresentQuoteValue());
+        this.multiRepresenters.put(Enum.class, new RepresentEnumName());
     }
 
     protected final DumperOptions getDumperOptions() {
@@ -54,6 +55,18 @@ public class SnakeYamlRepresenter extends Representer {
             values.putAll(serializable.serialize());
 
             return super.representData(values);
+        }
+
+    }
+
+    /**
+     * Represents enum constants by name, as the global tag of the default representation is not allowed when loading.
+     */
+    private final class RepresentEnumName implements Represent {
+
+        @Override
+        public Node representData(final Object data) {
+            return SnakeYamlRepresenter.this.representData(((Enum<?>) data).name());
         }
 
     }

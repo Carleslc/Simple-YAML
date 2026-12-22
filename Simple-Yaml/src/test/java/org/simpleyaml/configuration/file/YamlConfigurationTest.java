@@ -17,6 +17,7 @@ import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 class YamlConfigurationTest {
@@ -455,6 +456,93 @@ class YamlConfigurationTest {
                 "Wrong value!",
                 newConfig.getConfigurationSection("test").getValues(false),
                 new IsEqual<>(map));
+    }
+
+    private enum Mode {
+        FAST,
+        VERY_SLOW,
+        ON,
+        lower {
+            @Override
+            public String toString() {
+                return "custom";
+            }
+        }
+    }
+
+    @Test
+    void getEnum() throws Exception {
+        final YamlConfiguration configuration = new YamlConfiguration();
+        configuration.loadFromString("exact: VERY_SLOW\ndash: very-slow\nspace: Very Slow\nlowercase: lower\n" +
+                "quoted: 'on'\nboolean: on\ninvalid: nope\nsection:\n  mode: fast\nlist:\n  - fast\n");
+
+        for (final String path : Arrays.asList("exact", "dash", "space")) {
+            assertEnum(configuration, path, Mode.VERY_SLOW);
+        }
+        assertEnum(configuration, "lowercase", Mode.lower);
+        assertEnum(configuration, "quoted", Mode.ON);
+        assertEnum(configuration, "section.mode", Mode.FAST);
+        assertEnum(configuration, "list[0]", Mode.FAST);
+        MatcherAssert.assertThat("Wrong value within a section!",
+                configuration.getSection("section").getEnum("mode", Mode.class), new IsEqual<>(Mode.FAST));
+
+        for (final String path : Arrays.asList("boolean", "invalid", "section", "missing")) {
+            assertEnum(configuration, path, null);
+            MatcherAssert.assertThat("Wrong default for " + path,
+                    configuration.getEnum(path, Mode.class, Mode.FAST), new IsEqual<>(Mode.FAST));
+        }
+
+        configuration.addDefault("invalid", "very slow");
+        configuration.addDefault("missing", Mode.VERY_SLOW);
+        assertEnum(configuration, "invalid", Mode.VERY_SLOW);
+        assertEnum(configuration, "missing", Mode.VERY_SLOW);
+        MatcherAssert.assertThat("The explicit default must be used!",
+                configuration.getEnum("missing", Mode.class, null), new IsNull<>());
+    }
+
+    @Test
+    void getEnumIgnoresLocale() {
+        final Locale locale = Locale.getDefault();
+        try {
+            Locale.setDefault(new Locale("tr"));
+            final YamlConfiguration configuration = new YamlConfiguration();
+            configuration.set("style", "plain-literal");
+            MatcherAssert.assertThat("Wrong value!",
+                    configuration.getEnum("style", Style.class), new IsEqual<>(Style.PLAIN_LITERAL));
+        } finally {
+            Locale.setDefault(locale);
+        }
+    }
+
+    private enum Style {
+        PLAIN_LITERAL
+    }
+
+    @Test
+    void saveEnum() throws Exception {
+        final YamlConfiguration configuration = new YamlConfiguration();
+        configuration.set("mode", Mode.VERY_SLOW);
+        configuration.set("on", Mode.ON);
+        configuration.set("lower", Mode.lower);
+        configuration.set("quoted", Mode.FAST, QuoteStyle.DOUBLE);
+        configuration.set("list", Arrays.asList(Mode.FAST, Mode.FAST));
+
+        assertEnum(configuration, "lower", Mode.lower);
+
+        final String saved = configuration.saveToString();
+        MatcherAssert.assertThat("Enums must be saved by name!", saved, new IsEqual<>(
+                "mode: VERY_SLOW\n'on': 'ON'\nlower: lower\nquoted: \"FAST\"\nlist:\n  - FAST\n  - FAST\n"));
+
+        final YamlConfiguration loaded = new YamlConfiguration();
+        loaded.loadFromString(saved);
+        for (final String path : Arrays.asList("mode", "on", "lower", "quoted", "list[1]")) {
+            assertEnum(loaded, path, configuration.getEnum(path, Mode.class));
+        }
+    }
+
+    private static void assertEnum(final YamlConfiguration configuration, final String path, final Mode expected) {
+        MatcherAssert.assertThat("Wrong value for " + path,
+                configuration.getEnum(path, Mode.class), new IsEqual<>(expected));
     }
 
     @Test

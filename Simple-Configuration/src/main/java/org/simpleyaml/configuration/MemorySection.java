@@ -563,6 +563,11 @@ public class MemorySection implements ConfigurationSection {
     }
 
     @Override
+    public <T extends Enum<T>> T getEnum(final String path, final Class<T> clazz) {
+        return this.getEnum(path, clazz, StringUtils.parseEnum(this.getDefault(path), clazz));
+    }
+
+    @Override
     public int getInt(final String path) {
         final Object def = this.getDefault(path);
         return this.getInt(path, def instanceof Number ? NumberConversions.toInt(def) : 0);

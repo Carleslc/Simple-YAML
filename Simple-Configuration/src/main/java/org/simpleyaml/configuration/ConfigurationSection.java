@@ -1,5 +1,7 @@
 package org.simpleyaml.configuration;
 
+import org.simpleyaml.utils.StringUtils;
+
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -273,6 +275,52 @@ public interface ConfigurationSection {
      * @return Whether or not the specified path is a String.
      */
     boolean isString(String path);
+
+    /**
+     * Gets the requested enum constant by path.
+     * <p>
+     * If the value does not exist or is not a constant of the enum but a
+     * default value has been specified, this will return the default value.
+     * Otherwise, this will return null.
+     * <p>
+     * See {@link #getEnum(String, Class, Enum)} for how the constant is found.
+     *
+     * @param path  Path of the enum constant to get.
+     * @param clazz Class of the enum.
+     * @param <T>   Type of the enum.
+     * @return Requested enum constant.
+     */
+    default <T extends Enum<T>> T getEnum(final String path, final Class<T> clazz) {
+        return StringUtils.parseEnum(this.get(path), clazz);
+    }
+
+    /**
+     * Gets the requested enum constant by path, returning a default value if
+     * not found.
+     * <p>
+     * If the value does not exist or is not a constant of the enum then the
+     * specified default value will be returned regardless of if a default has
+     * been identified in the root {@link Configuration}.
+     * <p>
+     * The constant is found by its exact name or else by its conventional
+     * name: in upper case, with underscores instead of dashes and spaces
+     * (e.g. <code>very-slow</code> is <code>VERY_SLOW</code>).
+     * <p>
+     * Note that YAML reads <code>on</code>, <code>off</code>, <code>yes</code>
+     * and <code>no</code> as booleans, so constants with those names need
+     * quotes when the file is edited by hand.
+     *
+     * @param path  Path of the enum constant to get.
+     * @param clazz Class of the enum.
+     * @param def   The default value to return if the path is not found or is
+     *              not a constant of the enum.
+     * @param <T>   Type of the enum.
+     * @return Requested enum constant.
+     */
+    default <T extends Enum<T>> T getEnum(final String path, final Class<T> clazz, final T def) {
+        final T value = StringUtils.parseEnum(this.get(path, null), clazz);
+        return value != null ? value : def;
+    }
 
     /**
      * Gets the requested int by path.
