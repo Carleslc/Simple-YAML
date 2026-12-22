@@ -111,9 +111,9 @@ dependencies {
 
 ## How to use
 
-The best way to learn how to use this API is through some examples.
+The [**wiki**](https://github.com/Carleslc/Simple-YAML/wiki) explains how to use this API step by step, from a [basic configuration file](https://github.com/Carleslc/Simple-YAML/wiki/Getting-Started) to [common patterns](https://github.com/Carleslc/Simple-YAML/wiki/Recipes) and [advanced customization](https://github.com/Carleslc/Simple-YAML/wiki/YAML-Implementations).
 
-You can find some examples to test [here](https://github.com/Carleslc/Simple-YAML/tree/master/Simple-Yaml/src/test/java/org/simpleyaml/examples).
+You can also find some examples to test [here](https://github.com/Carleslc/Simple-YAML/tree/master/Simple-Yaml/src/test/java/org/simpleyaml/examples).
 
 * [`YamlExample`](https://github.com/Carleslc/Simple-YAML/blob/master/Simple-Yaml/src/test/java/org/simpleyaml/examples/YamlExample.java): An example to create YAML files, save or delete values and move through the file configuration.
 * [`YamlCommentsExample`](https://github.com/Carleslc/Simple-YAML/blob/master/Simple-Yaml/src/test/java/org/simpleyaml/examples/YamlCommentsExample.java): An example to load and save YAML files keeping comments and also how to read and add comments programmatically.
