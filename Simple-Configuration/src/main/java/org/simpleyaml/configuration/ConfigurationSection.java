@@ -968,6 +968,19 @@ public interface ConfigurationSection {
     boolean isConfigurationSection(String path);
 
     /**
+     * Checks if the specified path is a ConfigurationSection.
+     * <p>
+     * Shorter alias of {@link #isConfigurationSection(String)}.
+     *
+     * @param path Path of the ConfigurationSection to check.
+     * @return Whether or not the specified path is a ConfigurationSection.
+     * @see #isConfigurationSection(String)
+     */
+    default boolean isSection(final String path) {
+        return this.isConfigurationSection(path);
+    }
+
+    /**
      * Gets the equivalent {@link ConfigurationSection} from the default
      * {@link Configuration} defined in {@link #getRoot()}.
      * <p>

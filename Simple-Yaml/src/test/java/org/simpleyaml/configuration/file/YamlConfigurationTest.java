@@ -573,6 +573,19 @@ class YamlConfigurationTest {
     }
 
     @Test
+    void isSection() throws Exception {
+        final YamlConfiguration configuration = YamlConfiguration.loadConfigurationFromString("test:\n  number: 5\n");
+        configuration.addDefault("default.key", 1);
+
+        for (final String path : new String[]{"test", "default", "test.number", "default.key", "missing"}) {
+            MatcherAssert.assertThat("Wrong isSection: " + path,
+                    configuration.isSection(path), new IsEqual<>(path.equals("test") || path.equals("default")));
+            MatcherAssert.assertThat("isSection is not an alias of isConfigurationSection: " + path,
+                    configuration.isSection(path), new IsEqual<>(configuration.isConfigurationSection(path)));
+        }
+    }
+
+    @Test
     void getSection() throws Exception {
         final YamlConfiguration configuration = new YamlConfiguration();
         configuration.loadFromString("test:\n  nested:\n    key: value\n  number: 1\n");
