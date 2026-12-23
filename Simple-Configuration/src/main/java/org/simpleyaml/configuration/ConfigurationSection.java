@@ -1,6 +1,6 @@
 package org.simpleyaml.configuration;
 
-import org.simpleyaml.configuration.serialization.ConfigurationSerializable;
+import org.simpleyaml.utils.SectionUtils;
 import org.simpleyaml.utils.StringUtils;
 
 import java.util.List;
@@ -877,83 +877,55 @@ public interface ConfigurationSection {
      * @return Requested List of Maps.
      */
     List<Map<?, ?>> getMapList(String path);
-    
+
     /**
-     * Gets the requested object at the given path.
+     * Gets the requested object by path, if it is an instance of the class.
      * <p>
-     * If the Object does not exist but a default value has been specified, this
-     * will return the default value. If the Object does not exist and no
-     * default value was specified, this will return null.
+     * If the value does not exist or is not an instance of the class but a
+     * default value has been specified, this will return the default value.
+     * Otherwise, this will return null.
      * <p>
-     * <b>Note:</b> For example #getObject(path, String.class) is <b>not</b>
-     * equivalent to {@link #getString(String) #getString(path)} because
-     * {@link #getString(String) #getString(path)} converts internally all
-     * Objects to Strings. However, #getObject(path, Boolean.class) is
-     * equivalent to {@link #getBoolean(String) #getBoolean(path)} for example.
+     * See {@link #getObject(String, Class, Object)} for the types that can be
+     * requested.
      *
-     * @param <T> the type of the requested object
-     * @param path the path to the object.
-     * @param clazz the type of the requested object
-     * @return Requested object
+     * @param path  Path of the object to get.
+     * @param clazz Class of the object.
+     * @param <T>   Type of the object.
+     * @return Requested object.
      */
-    <T> T getObject(String path, Class<T> clazz);
-    
+    default <T> T getObject(final String path, final Class<T> clazz) {
+        return SectionUtils.cast(this.get(path), clazz);
+    }
+
     /**
-     * Gets the requested object at the given path, returning a default value if
-     * not found
+     * Gets the requested object by path, returning a default value if not
+     * found.
      * <p>
-     * If the Object does not exist then the specified default value will be
-     * returned regardless of if a default has been identified in the root
-     * {@link Configuration}.
+     * If the value does not exist or is not an instance of the class then the
+     * specified default value will be returned regardless of if a default has
+     * been identified in the root {@link Configuration}.
      * <p>
-     * <b>Note:</b> For example #getObject(path, String.class, def) is
-     * <b>not</b> equivalent to
-     * {@link #getString(String, String) #getString(path, def)} because
-     * {@link #getString(String, String) #getString(path, def)} converts
-     * internally all Objects to Strings. However, #getObject(path,
-     * Boolean.class, def) is equivalent to {@link #getBoolean(String, boolean) #getBoolean(path,
-     * def)} for example.
+     * This is useful for your own classes, like the ones that implement
+     * {@link org.simpleyaml.configuration.serialization.ConfigurationSerializable ConfigurationSerializable}.
+     * The value is not converted: an integer number is an {@link Integer}, so
+     * it is not found as a {@link Long}, a {@link Double} or a {@link String}.
+     * Use {@link #getLong(String)}, {@link #getDouble(String)},
+     * {@link #getString(String)} or {@link #getEnum(String, Class)} for that.
+     * <p>
+     * A primitive class (e.g. <code>int.class</code>) is the same as its
+     * wrapper (<code>Integer.class</code>).
      *
-     * @param <T> the type of the requested object
-     * @param path the path to the object.
-     * @param clazz the type of the requested object
-     * @param def the default object to return if the object is not present at
-     * the path
-     * @return Requested object
+     * @param path  Path of the object to get.
+     * @param clazz Class of the object.
+     * @param def   The default value to return if the path is not found or is
+     *              not an instance of the class.
+     * @param <T>   Type of the object.
+     * @return Requested object.
      */
-    <T> T getObject(String path, Class<T> clazz, T def);
-    
-    /**
-     * Gets the requested {@link ConfigurationSerializable} object at the given
-     * path.
-     * <p>
-     * If the Object does not exist but a default value has been specified, this
-     * will return the default value. If the Object does not exist and no
-     * default value was specified, this will return null.
-     *
-     * @param <T> the type of {@link ConfigurationSerializable}
-     * @param path the path to the object.
-     * @param clazz the type of {@link ConfigurationSerializable}
-     * @return Requested {@link ConfigurationSerializable} object
-     */
-    <T extends ConfigurationSerializable> T getSerializable(String path, Class<T> clazz);
-    
-    /**
-     * Gets the requested {@link ConfigurationSerializable} object at the given
-     * path, returning a default value if not found
-     * <p>
-     * If the Object does not exist then the specified default value will
-     * return regardless of if a default has been identified in the root
-     * {@link Configuration}.
-     *
-     * @param <T> the type of {@link ConfigurationSerializable}
-     * @param path the path to the object.
-     * @param clazz the type of {@link ConfigurationSerializable}
-     * @param def the default object to return if the object is not present at
-     * the path
-     * @return Requested {@link ConfigurationSerializable} object
-     */
-    <T extends ConfigurationSerializable> T getSerializable(String path, Class<T> clazz, T def);
+    default <T> T getObject(final String path, final Class<T> clazz, final T def) {
+        final T value = SectionUtils.cast(this.get(path, null), clazz);
+        return value != null ? value : def;
+    }
 
     /**
      * Gets the requested ConfigurationSection by path.
