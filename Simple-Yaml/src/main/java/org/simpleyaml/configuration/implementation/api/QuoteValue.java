@@ -1,10 +1,11 @@
 package org.simpleyaml.configuration.implementation.api;
 
+import org.simpleyaml.configuration.ValueWrapper;
 import org.simpleyaml.utils.StringUtils;
 
 import java.util.Objects;
 
-public class QuoteValue<T> {
+public class QuoteValue<T> implements ValueWrapper<T> {
 
     protected final T value;
     protected final QuoteStyle quoteStyle;
@@ -14,6 +15,7 @@ public class QuoteValue<T> {
         this.quoteStyle = quoteStyle;
     }
 
+    @Override
     public T getValue() {
         return this.value;
     }

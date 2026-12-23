@@ -47,9 +47,9 @@ public class MemoryConfiguration extends MemorySection implements Configuration 
     public void addDefaults(final Configuration defaults) {
         Validate.notNull(defaults, "Defaults may not be null");
 
-        for (String key : defaults.getKeys(true)) {
-            if (!defaults.isConfigurationSection(key)) {
-                addDefault(key, defaults.get(key));
+        for (final Map.Entry<String, Object> entry : defaults.getValues(true).entrySet()) {
+            if (!(entry.getValue() instanceof ConfigurationSection)) {
+                this.addDefault(entry.getKey(), entry.getValue());
             }
         }
     }

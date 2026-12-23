@@ -397,17 +397,6 @@ public class YamlConfiguration extends FileConfiguration {
     }
 
     @Override
-    public Object get(final String path, final Object def) {
-        Object object = super.get(path, def);
-
-        if (object instanceof QuoteValue) {
-            object = ((QuoteValue<?>) object).getValue();
-        }
-
-        return object;
-    }
-
-    @Override
     public YamlConfigurationOptions options() {
         if (this.options == null) {
             this.options = new YamlConfigurationOptions(this);

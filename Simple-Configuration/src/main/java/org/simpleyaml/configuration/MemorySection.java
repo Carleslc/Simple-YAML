@@ -166,16 +166,10 @@ public class MemorySection implements ConfigurationSection {
 
     @Override
     public Map<String, Object> getMapValues(final boolean deep) {
-        return this.getValues(deep).entrySet().stream()
-            .map(entry -> {
-                final String key = entry.getKey();
-                final Object value = entry.getValue();
-                if (value instanceof ConfigurationSection) {
-                    return new AbstractMap.SimpleEntry<>(key, ((ConfigurationSection) value).getMapValues(deep));
-                }
-                return new AbstractMap.SimpleEntry<>(key, value);
-            })
-            .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+        final Map<String, Object> result = new LinkedHashMap<>();
+        this.getValues(deep).forEach((key, value) -> result.put(key, value instanceof ConfigurationSection
+                ? ((ConfigurationSection) value).getMapValues(deep) : unwrap(value)));
+        return result;
     }
 
     @Override
@@ -252,13 +246,13 @@ public class MemorySection implements ConfigurationSection {
             final String node = path.substring(i2, i1);
             section = this.getSection(section, node, false);
             if (section == null) {
-                return def;
+                return unwrap(def);
             }
         }
 
         final String key = path.substring(i2);
 
-        return this.getObject(section, key, def);
+        return unwrap(this.getObject(section, key, def));
     }
 
     @Override
@@ -423,6 +417,10 @@ public class MemorySection implements ConfigurationSection {
         return isSection(section) ? section : null;
     }
 
+    static Object unwrap(final Object value) {
+        return value instanceof ValueWrapper ? ((ValueWrapper<?>) value).getValue() : value;
+    }
+
     static boolean isSection(Object section) {
         return section instanceof ConfigurationSection || section instanceof ConfigurationSerializable || section instanceof Map;
     }
@@ -439,7 +437,7 @@ public class MemorySection implements ConfigurationSection {
                 }
             }
         } else if (section instanceof Map) {
-            section = ((Map<?, ?>) section).get(node);
+            section = unwrap(((Map<?, ?>) section).get(node));
         }
         return isSection(section) ? section : null;
     }
@@ -454,7 +452,7 @@ public class MemorySection implements ConfigurationSection {
             }
         } else if (section instanceof Map) {
             final Map<?, ?> map = (Map<?, ?>) section;
-            it = map.get(node);
+            it = unwrap(map.get(node));
             if (it == null && !map.containsKey(node)) {
                 // Indexed node inside a map value (e.g. list[0][1])
                 final Matcher listIndex = StringUtils.LIST_INDEX.matcher(node);
@@ -478,7 +476,7 @@ public class MemorySection implements ConfigurationSection {
     }
 
     private static Object findIndexed(final Object section, final String iterableNode, final int index) {
-        return getIndexed(getIterable(section, iterableNode), index);
+        return unwrap(getIndexed(getIterable(section, iterableNode), index));
     }
 
     static Object getIndexed(final Iterable<?> iterable, int index) {
@@ -738,9 +736,18 @@ public class MemorySection implements ConfigurationSection {
         return val instanceof List;
     }
 
+    /** Get a list to read its elements. It is only copied if some of them are wrapped. */
+    private List<?> getUnwrappedList(final String path) {
+        final List<?> list = this.getList(path);
+        if (list == null || list.stream().noneMatch(ValueWrapper.class::isInstance)) {
+            return list;
+        }
+        return list.stream().map(MemorySection::unwrap).collect(Collectors.toList());
+    }
+
     @Override
     public List<String> getStringList(final String path) {
-        final List<?> list = this.getList(path);
+        final List<?> list = this.getUnwrappedList(path);
 
         if (list == null) {
             return new ArrayList<>(0);
@@ -759,7 +766,7 @@ public class MemorySection implements ConfigurationSection {
 
     @Override
     public List<Integer> getIntegerList(final String path) {
-        final List<?> list = this.getList(path);
+        final List<?> list = this.getUnwrappedList(path);
 
         if (list == null) {
             return new ArrayList<>(0);
@@ -787,7 +794,7 @@ public class MemorySection implements ConfigurationSection {
 
     @Override
     public List<Boolean> getBooleanList(final String path) {
-        final List<?> list = this.getList(path);
+        final List<?> list = this.getUnwrappedList(path);
 
         if (list == null) {
             return new ArrayList<>(0);
@@ -812,7 +819,7 @@ public class MemorySection implements ConfigurationSection {
 
     @Override
     public List<Double> getDoubleList(final String path) {
-        final List<?> list = this.getList(path);
+        final List<?> list = this.getUnwrappedList(path);
 
         if (list == null) {
             return new ArrayList<>(0);
@@ -840,7 +847,7 @@ public class MemorySection implements ConfigurationSection {
 
     @Override
     public List<Float> getFloatList(final String path) {
-        final List<?> list = this.getList(path);
+        final List<?> list = this.getUnwrappedList(path);
 
         if (list == null) {
             return new ArrayList<>(0);
@@ -868,7 +875,7 @@ public class MemorySection implements ConfigurationSection {
 
     @Override
     public List<Long> getLongList(final String path) {
-        final List<?> list = this.getList(path);
+        final List<?> list = this.getUnwrappedList(path);
 
         if (list == null) {
             return new ArrayList<>(0);
@@ -896,7 +903,7 @@ public class MemorySection implements ConfigurationSection {
 
     @Override
     public List<Byte> getByteList(final String path) {
-        final List<?> list = this.getList(path);
+        final List<?> list = this.getUnwrappedList(path);
 
         if (list == null) {
             return new ArrayList<>(0);
@@ -924,7 +931,7 @@ public class MemorySection implements ConfigurationSection {
 
     @Override
     public List<Character> getCharacterList(final String path) {
-        final List<?> list = this.getList(path);
+        final List<?> list = this.getUnwrappedList(path);
 
         if (list == null) {
             return new ArrayList<>(0);
@@ -951,7 +958,7 @@ public class MemorySection implements ConfigurationSection {
 
     @Override
     public List<Short> getShortList(final String path) {
-        final List<?> list = this.getList(path);
+        final List<?> list = this.getUnwrappedList(path);
 
         if (list == null) {
             return new ArrayList<>(0);
@@ -979,7 +986,7 @@ public class MemorySection implements ConfigurationSection {
 
     @Override
     public List<Map<?, ?>> getMapList(final String path) {
-        final List<?> list = this.getList(path);
+        final List<?> list = this.getUnwrappedList(path);
         final List<Map<?, ?>> result = new ArrayList<>();
 
         if (list == null) {

@@ -6,6 +6,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.simpleyaml.configuration.Configuration;
+import org.simpleyaml.configuration.ConfigurationSection;
+import org.simpleyaml.configuration.MemoryConfiguration;
 import org.simpleyaml.configuration.comments.CommentType;
 import org.simpleyaml.configuration.comments.format.YamlCommentFormat;
 import org.simpleyaml.configuration.comments.format.YamlCommentFormatter;
@@ -755,6 +758,94 @@ class IssuesTest {
         for (final String path : new String[]{"missing", "missing.a", "missing.a.b", "section.b.c", "key.a", "default.a.b", "default.c.d"}) {
             yamlFile.set(path, null);
             assertEquals("key: 1\nsection:\n  a: 1\n", yamlFile.saveToString(), path);
+        }
+    }
+
+    @Test
+    void readQuotedValuesFromSections() throws IOException {
+        final YamlFile yamlFile = new YamlFile();
+        yamlFile.set("section.text", "a", QuoteStyle.DOUBLE);
+        yamlFile.set("section.number", 5, QuoteStyle.DOUBLE);
+        yamlFile.set("section.list", new ArrayList<>(Arrays.asList("a", "b")), QuoteStyle.SINGLE);
+        yamlFile.options().quoteStyleDefaults().setQuoteStyle(String.class, QuoteStyle.DOUBLE);
+        yamlFile.set("section.inner.text", "b");
+
+        final ConfigurationSection section = yamlFile.getSection("section");
+        assertEquals("a", section.getString("text"));
+        assertEquals("a", section.get("text"));
+        assertTrue(section.isString("text"));
+        assertEquals("a", section.getObject("text", String.class));
+        assertEquals(5, section.getInt("number"));
+        assertTrue(section.isInt("number"));
+        assertEquals("b", section.getString("inner.text"));
+        assertEquals("b", section.getSection("inner").getString("text"));
+        assertEquals(Arrays.asList("a", "b"), section.getStringList("list"));
+        assertEquals("b", section.getString("list[1]"));
+        assertEquals("b", yamlFile.getString("section.list[1]"));
+        assertEquals("a", section.getMapValues(false).get("text"));
+        assertEquals(Collections.singletonMap("text", "b"), section.getMapValues(false).get("inner"));
+
+        yamlFile.set("section.list[0]", "c", QuoteStyle.SINGLE);
+        assertEquals("section:\n  text: \"a\"\n  number: !!int \"5\"\n  list:\n    - 'c'\n    - 'b'\n  inner:\n    text: \"b\"\n", yamlFile.saveToString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"key", "section.key"})
+    void readQuotedDefaultValues(final String path) throws IOException {
+        final YamlFile yamlFile = new YamlFile();
+        yamlFile.addDefault(path, new QuoteValue<>("a", QuoteStyle.DOUBLE));
+        yamlFile.addDefault(path + "-number", new QuoteValue<>(5, QuoteStyle.DOUBLE));
+        yamlFile.addDefault(path + "-list", new QuoteValue<>(Arrays.asList("a", "b"), QuoteStyle.DOUBLE));
+
+        assertEquals("a", yamlFile.getString(path));
+        assertEquals("a", yamlFile.getObject(path, String.class));
+        assertEquals(5, yamlFile.getInt(path + "-number"));
+        assertEquals(Arrays.asList("a", "b"), yamlFile.getStringList(path + "-list"));
+        assertEquals("b", yamlFile.getString(path + "-list[1]"));
+        if (path.startsWith("section.")) {
+            assertEquals("a", yamlFile.getSection("section").getString("key"));
+        }
+        assertTrue(yamlFile.saveToString().contains("key: \"a\"\n"), yamlFile.saveToString());
+    }
+
+    @Test
+    void readQuotedListElements() throws IOException {
+        final YamlFile yamlFile = new YamlFile();
+        yamlFile.set("list", new ArrayList<>(Arrays.asList("a", "b")));
+        yamlFile.set("list[0]", "c", QuoteStyle.DOUBLE);
+        yamlFile.set("numbers", new ArrayList<>(Arrays.asList(1, 2)));
+        yamlFile.set("numbers[-1]", 3, QuoteStyle.DOUBLE);
+        yamlFile.set("map", new LinkedHashMap<>(Collections.singletonMap("list", new QuoteValue<>(Arrays.asList("x", "y"), QuoteStyle.DOUBLE))));
+
+        assertEquals(Arrays.asList("c", "b"), yamlFile.getStringList("list"));
+        assertEquals(Arrays.asList(1, 2, 3), yamlFile.getIntegerList("numbers"));
+        assertEquals(Arrays.asList(1L, 2L, 3L), yamlFile.getLongList("numbers"));
+        assertEquals("y", yamlFile.getString("map.list[1]"));
+        assertEquals("list:\n  - \"c\"\n  - b\nnumbers:\n  - 1\n  - 2\n  - !!int \"3\"\nmap:\n  list:\n    - \"x\"\n    - \"y\"\n", yamlFile.saveToString());
+
+        // The list is not copied, so it can still be changed
+        assertSame(yamlFile.getList("list"), yamlFile.getList("list"));
+    }
+
+    @Test
+    void quotedValuesKeepTheirStyleAndNulls() throws IOException {
+        for (final Configuration source : new Configuration[]{new MemoryConfiguration(), new YamlConfiguration()}) {
+            source.set("a", new QuoteValue<>("text", QuoteStyle.DOUBLE));
+            source.set("section.b", new QuoteValue<>("text", QuoteStyle.SINGLE));
+            source.set("section.empty", new QuoteValue<>(null, QuoteStyle.PLAIN));
+
+            final YamlFile yamlFile = new YamlFile();
+            yamlFile.addDefaults(source);
+            assertEquals("a: \"text\"\nsection:\n  b: 'text'\n  empty:\n", yamlFile.saveToString().replace("empty: \n", "empty:\n"));
+
+            final Map<String, Object> section = new LinkedHashMap<>();
+            section.put("b", "text");
+            section.put("empty", null);
+            final Map<String, Object> values = new LinkedHashMap<>();
+            values.put("a", "text");
+            values.put("section", section);
+            assertEquals(values, yamlFile.getMapValues(false));
+            assertEquals(values.toString(), yamlFile.getMapValues(false).toString(), "The order of the keys is not kept");
         }
     }
 }

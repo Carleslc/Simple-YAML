@@ -59,7 +59,8 @@ final class IndexedPath {
 
     /** Return true only if the write succeeded, so failed lookups never materialize defaults. */
     @SuppressWarnings("unchecked")
-    private static boolean write(final Object container, final Deque<Object> steps, final Object value) {
+    private static boolean write(final Object target, final Deque<Object> steps, final Object value) {
+        final Object container = MemorySection.unwrap(target);
         Object key = steps.removeFirst();
         final boolean indexed = key instanceof Integer;
         if (indexed) {
@@ -88,7 +89,7 @@ final class IndexedPath {
                 if (!section.map.containsKey(name)) {
                     return writeInherited(section, name, steps, value);
                 }
-                // Named lookups can unwrap values (e.g. QuoteValue). An indexed key is already resolved.
+                // An indexed key is already resolved
                 final Object child = indexed ? section.map.get(name) : section.get(name, null);
                 return write(child, steps, value);
             }
@@ -100,7 +101,7 @@ final class IndexedPath {
                 return MemorySection.put(map, key, value);
             }
             final Object child = map.get(key);
-            if (!indexed && value != null && steps.peek() instanceof String && !MemorySection.isSection(child)) {
+            if (!indexed && value != null && steps.peek() instanceof String && !MemorySection.isSection(MemorySection.unwrap(child))) {
                 // Add the missing map, as it is done with the sections
                 final Map<Object, Object> created = new LinkedHashMap<>();
                 return write(created, steps, value) && MemorySection.put(map, key, created);
