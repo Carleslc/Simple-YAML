@@ -44,7 +44,6 @@ public class SerializationTest {
         assertThrows(IllegalArgumentException.class, () -> yamlFile.getObject("non-existing-person", null));
     }
 
-    //TODO should this behave like that?
     @Test
     void getObject_disallowsNullPath() throws Exception {
         final YamlFile yamlFile = new YamlFile(TestResources.getResourceURI("serialization.yml"));
