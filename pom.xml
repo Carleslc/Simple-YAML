@@ -88,6 +88,8 @@
                     <source>${java.version}</source>
                     <show>protected</show>
                     <doclint>-html</doclint>
+                    <!-- The default is a copyright with the year of the build timestamp, which Maven sets to 1980 -->
+                    <bottom><![CDATA[<a href="https://github.com/Carleslc/Simple-YAML">Simple-YAML</a> is licensed under the <a href="https://github.com/Carleslc/Simple-YAML/blob/master/LICENSE">GPL v3</a>.]]></bottom>
                 </configuration>
                 <executions>
                     <execution>
