@@ -1,0 +1,6 @@
+person:
+  ==: Person
+  id: 943082B
+  name: Steve
+  birthYear: 2006
+  isAlive: true

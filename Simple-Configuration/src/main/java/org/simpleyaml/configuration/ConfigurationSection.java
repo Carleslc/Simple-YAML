@@ -1,5 +1,6 @@
 package org.simpleyaml.configuration;
 
+import org.simpleyaml.configuration.serialization.ConfigurationSerializable;
 import org.simpleyaml.utils.StringUtils;
 
 import java.util.List;
@@ -876,6 +877,83 @@ public interface ConfigurationSection {
      * @return Requested List of Maps.
      */
     List<Map<?, ?>> getMapList(String path);
+    
+    /**
+     * Gets the requested object at the given path.
+     * <p>
+     * If the Object does not exist but a default value has been specified, this
+     * will return the default value. If the Object does not exist and no
+     * default value was specified, this will return null.
+     * <p>
+     * <b>Note:</b> For example #getObject(path, String.class) is <b>not</b>
+     * equivalent to {@link #getString(String) #getString(path)} because
+     * {@link #getString(String) #getString(path)} converts internally all
+     * Objects to Strings. However, #getObject(path, Boolean.class) is
+     * equivalent to {@link #getBoolean(String) #getBoolean(path)} for example.
+     *
+     * @param <T> the type of the requested object
+     * @param path the path to the object.
+     * @param clazz the type of the requested object
+     * @return Requested object
+     */
+    <T> T getObject(String path, Class<T> clazz);
+    
+    /**
+     * Gets the requested object at the given path, returning a default value if
+     * not found
+     * <p>
+     * If the Object does not exist then the specified default value will be
+     * returned regardless of if a default has been identified in the root
+     * {@link Configuration}.
+     * <p>
+     * <b>Note:</b> For example #getObject(path, String.class, def) is
+     * <b>not</b> equivalent to
+     * {@link #getString(String, String) #getString(path, def)} because
+     * {@link #getString(String, String) #getString(path, def)} converts
+     * internally all Objects to Strings. However, #getObject(path,
+     * Boolean.class, def) is equivalent to {@link #getBoolean(String, boolean) #getBoolean(path,
+     * def)} for example.
+     *
+     * @param <T> the type of the requested object
+     * @param path the path to the object.
+     * @param clazz the type of the requested object
+     * @param def the default object to return if the object is not present at
+     * the path
+     * @return Requested object
+     */
+    <T> T getObject(String path, Class<T> clazz, T def);
+    
+    /**
+     * Gets the requested {@link ConfigurationSerializable} object at the given
+     * path.
+     * <p>
+     * If the Object does not exist but a default value has been specified, this
+     * will return the default value. If the Object does not exist and no
+     * default value was specified, this will return null.
+     *
+     * @param <T> the type of {@link ConfigurationSerializable}
+     * @param path the path to the object.
+     * @param clazz the type of {@link ConfigurationSerializable}
+     * @return Requested {@link ConfigurationSerializable} object
+     */
+    <T extends ConfigurationSerializable> T getSerializable(String path, Class<T> clazz);
+    
+    /**
+     * Gets the requested {@link ConfigurationSerializable} object at the given
+     * path, returning a default value if not found
+     * <p>
+     * If the Object does not exist then the specified default value will
+     * return regardless of if a default has been identified in the root
+     * {@link Configuration}.
+     *
+     * @param <T> the type of {@link ConfigurationSerializable}
+     * @param path the path to the object.
+     * @param clazz the type of {@link ConfigurationSerializable}
+     * @param def the default object to return if the object is not present at
+     * the path
+     * @return Requested {@link ConfigurationSerializable} object
+     */
+    <T extends ConfigurationSerializable> T getSerializable(String path, Class<T> clazz, T def);
 
     /**
      * Gets the requested ConfigurationSection by path.

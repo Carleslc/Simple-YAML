@@ -993,7 +993,31 @@ public class MemorySection implements ConfigurationSection {
 
         return result;
     }
-
+    
+    @Override
+    public <T> T getObject(String path, Class<T> clazz) {
+        Validate.isTrue(clazz != null, "Class cannot be null");
+        Object def = getDefault(path);
+        return getObject(path, clazz, clazz.isInstance(def) ? clazz.cast(def) : null);
+    }
+    
+    @Override
+    public <T> T getObject(String path, Class<T> clazz, T def) {
+        Validate.isTrue(clazz != null, "Class cannot be null");
+        Object val = get(path, def);
+        return clazz.isInstance(val) ? clazz.cast(val) : def;
+    }
+    
+    @Override
+    public <T extends ConfigurationSerializable> T getSerializable(String path, Class<T> clazz) {
+        return getObject(path, clazz);
+    }
+    
+    @Override
+    public <T extends ConfigurationSerializable> T getSerializable(String path, Class<T> clazz, T def) {
+        return getObject(path, clazz, def);
+    }
+    
     @Override
     public ConfigurationSection getConfigurationSection(final String path) {
         Object val = this.get(path, null);
